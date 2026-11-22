@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#04161a"/><stop offset="1" stop-color="#0b2e33"/></linearGradient>
+<radialGradient id="glow" cx="0.8" cy="0.25" r="0.6"><stop offset="0" stop-color="#2dd4bf" stop-opacity="0.28"/><stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/></radialGradient>
+<linearGradient id="tx" x1="0" x2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#99f6e4"/></linearGradient>
+<linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2dd4bf" stop-opacity="0.35"/><stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/></linearGradient>
+<pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-opacity="0.04"/></pattern>
+</defs>
+<rect width="1280" height="320" fill="url(#bg)"/>
+<rect width="1280" height="320" fill="url(#grid)"/>
+<rect width="1280" height="320" fill="url(#glow)"/>
+<g transform="translate(880,44)">
+  <rect x="0" y="0" width="340" height="232" rx="14" fill="#08262b" stroke="#2dd4bf" stroke-opacity="0.35"/>
+  <text x="20" y="34" font-size="15" fill="#99f6e4" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">CPI · מדד המחירים לצרכן</text>
+  <line x1="170" y1="56" x2="170" y2="200" stroke="#fbbf24" stroke-opacity="0.6" stroke-dasharray="4 4"/>
+  <text x="176" y="68" font-size="12" fill="#fcd34d" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">base change ×1.074</text>
+  <path d="M20 182 L45 176 L70 171 L95 163 L120 160 L145 151 L170 148 L195 142 L220 139 L245 131 L270 128 L295 121 L320 117 L320 204 L20 204 Z" fill="url(#area)"/>
+  <polyline points="20,182 45,176 70,171 95,163 120,160 145,151 170,148 195,142 220,139 245,131 270,128 295,121 320,117" fill="none" stroke="#5eead4" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="320" cy="117" r="5" fill="#ffffff"/>
+  <rect x="20" y="86" width="140" height="26" rx="6" fill="#0f766e" fill-opacity="0.45"/>
+  <text x="32" y="104" font-size="14" fill="#ccfbf1" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">₪100 → ₪117.25</text>
+</g>
+<text x="60" y="78" font-size="15" fill="#99f6e4" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">npx -y github:Shtibel1/cbs-mcp</text>
+<text x="60" y="150" font-size="56" font-weight="800" fill="url(#tx)" font-family="Inter,Segoe UI,Helvetica,Arial,sans-serif">cbs-mcp</text>
+<text x="60" y="192" font-size="21" fill="#cdeee9" font-family="Inter,Segoe UI,Helvetica,Arial,sans-serif">Israel's CPI, housing and construction price indices for AI agents, over MCP</text>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" fill="#99f6e4">
+<rect x="60" y="250" rx="14" width="112" height="28" fill="#2dd4bf" fill-opacity="0.12" stroke="#2dd4bf" stroke-opacity="0.5"/><text x="76" y="269">הצמדה למדד</text>
+<rect x="182" y="250" rx="14" width="58" height="28" fill="#2dd4bf" fill-opacity="0.12" stroke="#2dd4bf" stroke-opacity="0.5"/><text x="196" y="269">CPI</text>
+<rect x="250" y="250" rx="14" width="118" height="28" fill="#2dd4bf" fill-opacity="0.12" stroke="#2dd4bf" stroke-opacity="0.5"/><text x="264" y="269">תשומות בנייה</text>
+<rect x="378" y="250" rx="14" width="136" height="28" fill="#2dd4bf" fill-opacity="0.12" stroke="#2dd4bf" stroke-opacity="0.5"/><text x="392" y="269">chain-linking</text>
+<rect x="524" y="250" rx="14" width="148" height="28" fill="#2dd4bf" fill-opacity="0.12" stroke="#2dd4bf" stroke-opacity="0.5"/><text x="538" y="269">stdio · HTTP</text>
+</g>
+</svg>
