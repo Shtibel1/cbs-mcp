@@ -1,0 +1,54 @@
+{
+  "name": "cbs-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for the Israel Central Bureau of Statistics price indices: CPI (מדד המחירים לצרכן), housing, construction inputs, chain-linked history and an index-linkage (הצמדה למדד) calculator",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "type": "module",
+  "bin": {
+    "cbs-mcp": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/cli.js",
+    "prepare": "tsc",
+    "record-fixtures": "npm run build && node scripts/record-fixtures.mjs"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "israel",
+    "cbs",
+    "cpi",
+    "inflation",
+    "price-index",
+    "madad",
+    "index-linkage",
+    "hebrew",
+    "ai-agents",
+    "llm-tools"
+  ],
+  "author": "Nadav Shtibel",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Shtibel1/cbs-mcp"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.5"
+  }
+}

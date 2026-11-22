@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createServer } from "../src/server.js";
+import { NOW, fixtureFetch, noNetwork } from "./helpers.js";
+
+async function connect(fetchImpl: typeof fetch = fixtureFetch()) {
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await createServer({ fetch: fetchImpl, now: NOW, retryDelayMs: 0 }).connect(serverTransport);
+  const client = new Client({ name: "test", version: "0.0.0" });
+  await client.connect(clientTransport);
+  return client;
+}
+
+const text = (res: { content?: unknown }) => (res.content as Array<{ text: string }>)[0].text;
+
+describe("MCP server", () => {
+  it("lists all tools with real descriptions", async () => {
+    const client = await connect();
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      "calculate_linked_amount",
+      "compare_indices",
+      "get_cpi_summary",
+      "get_index_history",
+      "get_latest_index",
+      "list_chapters",
+      "search_indices",
+    ]);
+    expect(tools.every((t) => (t.description ?? "").length > 80)).toBe(true);
+  });
+
+  it("search_indices finds Hebrew queries", async () => {
+    const client = await connect();
+    const res = await client.callTool({ name: "search_indices", arguments: { query: "שכר דירה", limit: 3 } });
+    expect(res.isError).toBeFalsy();
+    expect((res.structuredContent as { results: { code: number }[] }).results[0].code).toBe(120460);
+  });
+
+  it("get_latest_index defaults to the CPI", async () => {
+    const client = await connect();
+    const res = await client.callTool({ name: "get_latest_index", arguments: {} });
+    expect(res.structuredContent).toMatchObject({ code: 120010, latest: { period: "2026-10", value: 105.2 } });
+    expect(text(res)).toContain('"base": "Average 2024"');
+  });
+
+  it("get_index_history returns base changes", async () => {
+    const client = await connect();
+    const res = await client.callTool({ name: "get_index_history", arguments: { start_month: "2023-01", end_month: "2026-10" } });
+    expect((res.structuredContent as { base_changes: unknown[] }).base_changes).toHaveLength(1);
+  });
+
+  it("calculate_linked_amount works through MCP", async () => {
+    const client = await connect();
+    const res = await client.callTool({ name: "calculate_linked_amount", arguments: { amount: 100, from_month: "2019-11", to_month: "2025-11" } });
+    expect(res.structuredContent).toMatchObject({ linked_amount: 117.25, method: "index_months" });
+  });
+
+  it("compare_indices and get_cpi_summary return structured data", async () => {
+    const client = await connect();
+    const cmp = await client.callTool({
+      name: "compare_indices",
+      arguments: { codes: [120010, 120030, 110045, 110050, 120450, 121320, 121230, 120850], start_month: "2025-10", end_month: "2026-10" },
+    });
+    expect((cmp.structuredContent as { ranked: unknown[] }).ranked).toHaveLength(8);
+    const sum = await client.callTool({ name: "get_cpi_summary", arguments: {} });
+    expect(sum.structuredContent).toMatchObject({ period: "2026-10", headline: { yoy_pct: 1.1 } });
+  });
+
+  it("compare_indices defaults to the CPI and its main groups", async () => {
+    const client = await connect();
+    const res = await client.callTool({ name: "compare_indices", arguments: { start_month: "2025-10", end_month: "2026-10" } });
+    const out = res.structuredContent as { ranked: { code: number }[]; missing: unknown[] };
+    expect(out.ranked).toHaveLength(11);
+    expect(out.missing).toEqual([]);
+    expect(out.ranked[0].code).toBe(120450);
+  });
+
+  it("reports errors as tool errors, not protocol errors", async () => {
+    const client = await connect();
+    const res = await client.callTool({ name: "calculate_linked_amount", arguments: { amount: 1, from_date: "2026-01-01", to_date: "2027-01-01" } });
+    expect(res.isError).toBe(true);
+    expect(text(res)).toMatch(/future/);
+  });
+
+  it("rejects malformed arguments via the schema", async () => {
+    const client = await connect();
+    const res = await client.callTool({ name: "get_index_history", arguments: { start_month: "2023/01" } });
+    expect(res.isError).toBe(true);
+    expect(text(res)).toMatch(/YYYY-MM/);
+  });
+
+  it("serves resources", async () => {
+    const client = await connect();
+    const { resources } = await client.listResources();
+    const uris = resources.map((r) => r.uri);
+    expect(uris).toEqual(expect.arrayContaining(["cbs://chapters", "cbs://featured", "cbs://cpi/latest", "cbs://index/120010"]));
+    const { resourceTemplates } = await client.listResourceTemplates();
+    expect(resourceTemplates.map((t) => t.uriTemplate)).toContain("cbs://index/{code}");
+
+    const featured = await client.readResource({ uri: "cbs://featured" });
+    expect(JSON.parse((featured.contents[0] as { text: string }).text).indices.length).toBeGreaterThanOrEqual(10);
+    const idx = await client.readResource({ uri: "cbs://index/120010" });
+    expect(JSON.parse((idx.contents[0] as { text: string }).text).latest.value).toBe(105.2);
+    const cpi = await client.readResource({ uri: "cbs://cpi/latest" });
+    expect(JSON.parse((cpi.contents[0] as { text: string }).text).period).toBe("2026-10");
+  });
+
+  it("featured resource works offline and completes index codes", async () => {
+    const client = await connect(noNetwork);
+    await expect(client.readResource({ uri: "cbs://featured" })).resolves.toBeTruthy();
+    const res = await client.complete({ ref: { type: "ref/resource", uri: "cbs://index/{code}" }, argument: { name: "code", value: "2000" } });
+    expect(res.completion.values).toEqual(["200010"]);
+  });
+});

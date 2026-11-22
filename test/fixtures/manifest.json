@@ -1,0 +1,62 @@
+{
+  "/index/catalog/tree?download=false&format=json&lang=en": {
+    "file": "catalog-tree-ea49b08d33.json",
+    "status": 200
+  },
+  "/index/catalog/tree?download=false&format=json&lang=he": {
+    "file": "catalog-tree-8329212873.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=120010&lang=en&last=13&PageSize=1000": {
+    "file": "data-price-7e9049c2c3.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=70000&lang=en&last=3&PageSize=1000": {
+    "file": "data-price-4c5ed3db3a.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=999999&lang=en&last=1&PageSize=1000": {
+    "file": "data-price-4f273a69df.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&endPeriod=10-2026&format=json&id=120010&lang=en&PageSize=1000&startPeriod=01-2023": {
+    "file": "data-price-e25bd69655.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&endPeriod=08-2026&format=json&id=40010&lang=en&PageSize=1000&startPeriod=01-2025": {
+    "file": "data-price-f40e779f3d.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&endPeriod=10-2026&format=json&id=120010%2C120030%2C110045%2C110050%2C120450%2C121320%2C121230%2C120850&lang=en&PageSize=1000&startPeriod=10-2025": {
+    "file": "data-price-6d8d2f4382.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&endPeriod=10-2026&format=json&id=120010%2C110050%2C120040%2C120450%2C120520%2C120660%2C120850%2C121230%2C121050%2C121320%2C121430&lang=en&PageSize=1000&startPeriod=10-2025": {
+    "file": "data-price-c64e4414ef.json",
+    "status": 200
+  },
+  "/index/data/price?download=false&format=json&id=120010%2C120030%2C110045%2C110040%2C120020%2C110050%2C120040%2C120450%2C120520%2C120660%2C120850%2C121230%2C121050%2C121320%2C121430&lang=en&last=1&PageSize=1000": {
+    "file": "data-price-02bffd447b.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&endPeriod=11-2025&format=json&id=120010&lang=en&PageSize=1000&startPeriod=11-2019": {
+    "file": "data-price-32b0baf12f.json",
+    "status": 200
+  },
+  "/index/data/calculator/120010?date=01-01-2020&download=false&format=json&lang=en&toDate=01-01-2026&value=100": {
+    "file": "calculator-120010-80021b4e98.json",
+    "status": 200
+  },
+  "/index/data/calculator/200010?date=06-01-2023&download=false&format=json&lang=en&toDate=11-01-2026&value=1000000": {
+    "file": "calculator-200010-d6467316fd.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&endPeriod=10-2026&format=json&id=120010&lang=en&PageSize=1000&startPeriod=08-2026": {
+    "file": "data-price-7b5aa6cea3.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=120010&lang=en&PageSize=1000&startPeriod=12-2024": {
+    "file": "data-price-4a36e2a0d4.json",
+    "status": 200
+  }
+}

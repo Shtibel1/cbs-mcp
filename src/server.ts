@@ -1,0 +1,206 @@
+import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import { CbsClient, MAX_COMPARE_CODES, VERSION, type CbsClientOptions } from "./lib/cbs.js";
+import { CPI_CODE, CPI_GROUP_CODES, FEATURED_INDICES } from "./lib/featured.js";
+
+const json = (value: unknown) => ({
+  content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }],
+  structuredContent: value as Record<string, unknown>,
+});
+
+const fail = (err: unknown) => ({
+  isError: true,
+  content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }],
+});
+
+function safe<A>(fn: (args: A) => unknown | Promise<unknown>) {
+  return async (args: A) => {
+    try {
+      return json(await fn(args));
+    } catch (err) {
+      return fail(err);
+    }
+  };
+}
+
+const code = z.number().int().min(1000).max(9_999_999).describe("CBS index code, e.g. 120010 for the headline CPI (find codes with search_indices)");
+const month = (what: string) => z.string().regex(/^\d{4}-\d{2}$/, "expected YYYY-MM").describe(what);
+const isoDate = (what: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD").describe(what);
+
+const resource = (uri: URL, value: unknown) => ({
+  contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(value, null, 2) }],
+});
+
+/**
+ * Build the MCP server. Pass client options, or an existing CbsClient to share
+ * its response cache across server instances (the stateless HTTP transport does this).
+ */
+export function createServer(options: CbsClientOptions | CbsClient = {}): McpServer {
+  const server = new McpServer({ name: "cbs-mcp", version: VERSION });
+  const cbs = options instanceof CbsClient ? options : new CbsClient(options);
+
+  server.registerTool(
+    "list_chapters",
+    {
+      title: "List CBS price-index chapters",
+      description:
+        "List the chapters of the Israel Central Bureau of Statistics price-index catalog (consumer prices, housing, producer prices, construction/road/agriculture/bus input prices...) with English and Hebrew names, each chapter's main index code and its subjects with index counts.",
+      inputSchema: {},
+    },
+    safe(() => cbs.listChapters()),
+  );
+
+  server.registerTool(
+    "search_indices",
+    {
+      title: "Search CBS price indices",
+      description:
+        "Search ~1,350 CBS price indices by English or Hebrew text (e.g. 'rent', 'שכר דירה', 'electricity', 'תשומות בנייה', 'cpi') or by numeric code. Returns codes with English/Hebrew names, chapter and subject, frequency (monthly/quarterly), first month with data and whether the series is still published. Discontinued series are hidden unless include_inactive is true.",
+      inputSchema: {
+        query: z.string().min(1).describe("Free text in English or Hebrew, or an index code"),
+        chapter: z.string().optional().describe("Optional chapter id from list_chapters, e.g. 'a' (consumer prices) or 'c' (residential building inputs)"),
+        limit: z.number().int().min(1).max(100).optional().describe("Max results (default 20)"),
+        include_inactive: z.boolean().optional().describe("Include discontinued series (default false)"),
+      },
+    },
+    safe(({ query, chapter, limit, include_inactive }: { query: string; chapter?: string; limit?: number; include_inactive?: boolean }) =>
+      cbs.searchIndices(query, { chapter, limit, include_inactive }),
+    ),
+  );
+
+  server.registerTool(
+    "get_latest_index",
+    {
+      title: "Latest value of a CBS index",
+      description:
+        "Get the latest published value of a CBS price index with its base (e.g. 'Average 2024'), the monthly and 12-month percent change as published, the approximate publication date (CBS publishes month M on the 15th of M+1 at 18:30) and the most recent observations. change_over_window_pct is chain-linked, so it stays correct across base changes.",
+      inputSchema: {
+        code: code.default(CPI_CODE),
+        periods: z.number().int().min(1).max(120).optional().describe("How many recent observations to return (default 13)"),
+      },
+    },
+    safe(({ code, periods }: { code: number; periods?: number }) => cbs.getLatestIndex(code, periods ?? 13)),
+  );
+
+  server.registerTool(
+    "get_index_history",
+    {
+      title: "CBS index history (chain-linked)",
+      description:
+        "Monthly (or quarterly) history of a CBS index between two months. Every observation is returned as published plus a rebased_value on the latest base, giving one continuous series across CBS base changes. Also returns the chain-linked change_pct, annualized_pct, min/max and the base changes (with chaining coefficients) inside the range. Up to 360 observations are listed; statistics always cover the full range.",
+      inputSchema: {
+        code: code.default(CPI_CODE),
+        start_month: month("First month, YYYY-MM"),
+        end_month: month("Last month, YYYY-MM. Defaults to the latest published").optional(),
+      },
+    },
+    safe(({ code, start_month, end_month }: { code: number; start_month: string; end_month?: string }) =>
+      cbs.getHistory(code, start_month, end_month),
+    ),
+  );
+
+  server.registerTool(
+    "compare_indices",
+    {
+      title: "Compare CBS indices over a period",
+      description: `Compare how up to ${MAX_COMPARE_CODES} monthly CBS indices changed between two months (chain-linked, so base changes are handled), ranked from fastest to slowest rising, with annualized rates for periods of a year or more. Defaults to the CPI and its 10 main consumption groups. Codes without data for both months are listed under missing.`,
+      inputSchema: {
+        codes: z.array(code).min(1).max(MAX_COMPARE_CODES).optional().describe("Index codes. Defaults to the CPI and its main groups"),
+        start_month: month("Start month, YYYY-MM"),
+        end_month: month("End month, YYYY-MM. Defaults to the latest published").optional(),
+      },
+    },
+    safe(({ codes, start_month, end_month }: { codes?: number[]; start_month: string; end_month?: string }) =>
+      cbs.compareIndices(codes ?? [CPI_CODE, ...CPI_GROUP_CODES], start_month, end_month),
+    ),
+  );
+
+  server.registerTool(
+    "get_cpi_summary",
+    {
+      title: "Israeli CPI summary (latest month)",
+      description:
+        "One-call snapshot of the latest Israeli Consumer Price Index (מדד המחירים לצרכן): headline value, monthly and 12-month inflation, core measures (excluding fruit/vegetables/housing, excluding energy) and the main consumption groups (food, housing, transport, health...), with the fastest-rising and falling groups year over year.",
+      inputSchema: {},
+    },
+    safe(() => cbs.getCpiSummary()),
+  );
+
+  server.registerTool(
+    "calculate_linked_amount",
+    {
+      title: "Index-linkage calculator (הצמדה למדד)",
+      description:
+        "Adjust an amount by a CBS index between two points in time, e.g. rent, alimony, a contractor payment or a loan balance linked to the CPI or to the residential building inputs index (200010). Two methods: (1) from_month/to_month — the actual index of those months (מדד בגין), computed from published values and CBS chaining coefficients, in either direction; (2) from_date/to_date — the index known on each date (המדד הידוע: month M is known from the 16th of M+1), via the official CBS calculator. no_decrease keeps the original amount when the index fell (a common contract floor). Returns the linked amount, factor, change_pct, both index values with bases and the chaining coefficient.",
+      inputSchema: {
+        amount: z.number().finite().describe("Amount to adjust, e.g. 5000"),
+        code: code.default(CPI_CODE).optional(),
+        from_month: month("Base index month, YYYY-MM (method 1)").optional(),
+        to_month: month("Target index month, YYYY-MM (method 1). Defaults to the latest published").optional(),
+        from_date: isoDate("Base date, YYYY-MM-DD (method 2)").optional(),
+        to_date: isoDate("Target date, YYYY-MM-DD (method 2). Defaults to today; future dates are rejected").optional(),
+        no_decrease: z.boolean().optional().describe("Never return less than the original amount (index floor). Default false"),
+      },
+    },
+    safe((args: { amount: number; code?: number; from_month?: string; to_month?: string; from_date?: string; to_date?: string; no_decrease?: boolean }) =>
+      cbs.calculateLinkedAmount(args),
+    ),
+  );
+
+  server.registerResource(
+    "chapters",
+    "cbs://chapters",
+    {
+      title: "CBS price-index chapters",
+      description: "Chapters and subjects of the CBS price-index catalog in English and Hebrew.",
+      mimeType: "application/json",
+    },
+    async (uri) => resource(uri, await cbs.listChapters()),
+  );
+
+  server.registerResource(
+    "featured",
+    "cbs://featured",
+    {
+      title: "Frequently used indices",
+      description: "Hand-picked CBS indices (CPI, core CPI, housing, construction inputs...) with codes and what each is used for. No network request.",
+      mimeType: "application/json",
+    },
+    async (uri) => resource(uri, { indices: FEATURED_INDICES }),
+  );
+
+  server.registerResource(
+    "cpi-latest",
+    "cbs://cpi/latest",
+    {
+      title: "Latest CPI summary",
+      description: "Latest Israeli CPI with monthly/12-month inflation and the main consumption groups.",
+      mimeType: "application/json",
+    },
+    async (uri) => resource(uri, await cbs.getCpiSummary()),
+  );
+
+  server.registerResource(
+    "index",
+    new ResourceTemplate("cbs://index/{code}", {
+      list: async () => ({
+        resources: FEATURED_INDICES.map((f) => ({ uri: `cbs://index/${f.code}`, name: `${f.name} (${f.code})`, mimeType: "application/json" })),
+      }),
+      complete: {
+        code: (value) => FEATURED_INDICES.map((f) => String(f.code)).filter((c) => c.startsWith(value)),
+      },
+    }),
+    {
+      title: "Latest values of an index",
+      description: "Latest value and last 13 observations of any CBS index by code.",
+      mimeType: "application/json",
+    },
+    async (uri, { code }) => {
+      const n = Number(Array.isArray(code) ? code[0] : code);
+      if (!Number.isInteger(n)) throw new Error(`Invalid index code: ${code}`);
+      return resource(uri, await cbs.getLatestIndex(n));
+    },
+  );
+
+  return server;
+}

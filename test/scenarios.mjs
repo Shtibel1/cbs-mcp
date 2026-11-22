@@ -1,0 +1,34 @@
+// Shared between scripts/record-fixtures.mjs (live) and the tests (replay):
+// every request the tests make was recorded from the real API by these calls.
+
+/** Stable fixture key for a CBS URL: path + sorted query string. */
+export function fixtureKey(url) {
+  const u = new URL(String(url));
+  const params = [...u.searchParams.entries()].sort(([a], [b]) => a.localeCompare(b));
+  return `${u.pathname}?${new URLSearchParams(params).toString()}`;
+}
+
+export const SCENARIOS = {
+  /** Fixtures were recorded on Sunday 2026-11-22 (Israel); the latest CPI is October 2026. */
+  now: "2026-11-22T08:00:00Z",
+  cases: [
+    { name: "listChapters", run: (c) => c.listChapters(), summarize: (o) => ({ index_count: o.index_count, chapters: o.chapters.map((x) => `${x.id} ${x.name} | ${x.name_he}`) }) },
+    { name: "search rent (he)", run: (c) => c.searchIndices("שכר דירה", { limit: 5 }), summarize: (o) => o.results.map((r) => `${r.code} ${r.name} | ${r.name_he}`) },
+    { name: "search electricity", run: (c) => c.searchIndices("electricity", { limit: 5 }), summarize: (o) => o.results.map((r) => `${r.code} ${r.name} | ${r.name_he}`) },
+    { name: "search cpi", run: (c) => c.searchIndices("cpi", { limit: 3 }), summarize: (o) => o.results.map((r) => `${r.code} ${r.name}`) },
+    { name: "latest CPI", run: (c) => c.getLatestIndex(120010, 13), summarize: (o) => ({ latest: o.latest, n: o.recent.length, change: o.change_over_window_pct, he: o.name_he }) },
+    { name: "latest new dwellings", run: (c) => c.getLatestIndex(70000, 3), summarize: (o) => ({ name: o.name, latest: o.latest }) },
+    { name: "latest unknown code", expectError: true, run: (c) => c.getLatestIndex(999999, 1) },
+    { name: "CPI history 2023-01..2026-10", run: (c) => c.getHistory(120010, "2023-01", "2026-10"), summarize: (o) => ({ ...o, observations: o.observations.slice(22, 26) }) },
+    { name: "dwellings history", run: (c) => c.getHistory(40010, "2025-01", "2026-08"), summarize: (o) => ({ ...o, observations: o.observations.slice(-2) }) },
+    { name: "compare CPI groups 2025-10..2026-10", run: (c) => c.compareIndices([120010, 120030, 110045, 110050, 120450, 121320, 121230, 120850], "2025-10", "2026-10"), summarize: (o) => ({ ranked: o.ranked.map((r) => `${r.code} ${r.name}: ${r.change_pct}%`), missing: o.missing }) },
+    { name: "compare CPI + 10 groups (server default)", run: (c) => c.compareIndices([120010, 110050, 120040, 120450, 120520, 120660, 120850, 121230, 121050, 121320, 121430], "2025-10", "2026-10"), summarize: (o) => ({ ranked: o.ranked.map((r) => `${r.code} ${r.name}: ${r.change_pct}%`), missing: o.missing }) },
+    { name: "CPI summary", run: (c) => c.getCpiSummary() },
+    { name: "link by months 2019-11 -> 2025-11", run: (c) => c.calculateLinkedAmount({ amount: 100, from_month: "2019-11", to_month: "2025-11" }) },
+    { name: "link by months backwards", run: (c) => c.calculateLinkedAmount({ amount: 117.25, from_month: "2025-11", to_month: "2019-11" }) },
+    { name: "link by dates 2020-01-01 -> 2026-01-01", run: (c) => c.calculateLinkedAmount({ amount: 100, from_date: "2020-01-01", to_date: "2026-01-01" }) },
+    { name: "building inputs by dates", run: (c) => c.calculateLinkedAmount({ amount: 1_000_000, code: 200010, from_date: "2023-06-01", to_date: "2026-11-01" }) },
+    { name: "no_decrease floor", run: (c) => c.calculateLinkedAmount({ amount: 5000, from_month: "2026-08", to_month: "2026-10", no_decrease: true }) },
+    { name: "link to latest month", run: (c) => c.calculateLinkedAmount({ amount: 5000, from_month: "2024-12" }) },
+  ],
+};

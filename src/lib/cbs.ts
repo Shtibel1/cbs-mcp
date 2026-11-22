@@ -1,0 +1,704 @@
+import { TtlCache } from "./cache.js";
+import { buildCatalog, searchCatalog, type Catalog, type CatalogChapter, type RawTree, type SearchHit } from "./catalog.js";
+import { CPI_CODE, CPI_CORE_CODES, CPI_GROUP_CODES, CPI_SUMMARY_CODES } from "./featured.js";
+import { baseChanges, link, linkAmount, rebaseToLatest, round, type BaseChange, type IndexPoint } from "./linkage.js";
+import {
+  apiPeriod,
+  calculatorDate,
+  formatDate,
+  formatMonth,
+  israelToday,
+  monthsBetween,
+  parseDate,
+  parseMonth,
+  publicationDate,
+  type YearMonth,
+} from "./months.js";
+import { VERSION } from "../version.js";
+
+export { VERSION };
+
+export const DEFAULT_BASE_URL = "https://api.cbs.gov.il/index";
+export const DEFAULT_USER_AGENT = `cbs-mcp/${VERSION} (+https://github.com/Shtibel1/cbs-mcp)`;
+export const DEFAULT_TIMEOUT_MS = 20_000;
+/** The CBS API drops a noticeable share of requests; transient failures are retried this many times. */
+export const DEFAULT_RETRIES = 2;
+export const DEFAULT_CACHE_TTL_MS = 5 * 60_000;
+export const DEFAULT_CATALOG_CACHE_TTL_MS = 12 * 60 * 60_000;
+export const DEFAULT_CACHE_MAX_ENTRIES = 256;
+export const PAGE_SIZE = 1000;
+export const HISTORY_MAX_POINTS = 360;
+export const MAX_COMPARE_CODES = 12;
+export const SOURCE = "Israel Central Bureau of Statistics (הלשכה המרכזית לסטטיסטיקה), api.cbs.gov.il";
+
+export interface CbsClientOptions {
+  baseUrl?: string;
+  fetch?: typeof fetch;
+  userAgent?: string;
+  timeoutMs?: number;
+  retries?: number;
+  /** Delay before retry n is n * retryDelayMs. Default 500 ms. */
+  retryDelayMs?: number;
+  /** TTL for index data and calculator responses. 0 disables caching. Default 5 minutes. */
+  cacheTtlMs?: number;
+  /** TTL for the catalog trees. Default 12 hours (0 when caching is disabled). */
+  catalogCacheTtlMs?: number;
+  cacheMaxEntries?: number;
+  /** Clock, for tests. */
+  now?: () => Date;
+}
+
+export class CbsApiError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+    readonly retryable = false,
+  ) {
+    super(message);
+    this.name = "CbsApiError";
+  }
+}
+
+/* ----------------------------- raw API shapes ----------------------------- */
+
+interface RawBase {
+  baseDesc: string;
+  value: number;
+}
+interface RawPrevBase extends RawBase {
+  coeff: number;
+}
+interface RawDatum {
+  year: number;
+  month?: number;
+  quarter?: number;
+  percent: number | null;
+  percentYear: number | null;
+  currBase: RawBase;
+  prevBase: RawPrevBase[] | null;
+}
+interface RawSeries {
+  code: number;
+  name: string | null;
+  date: RawDatum[] | null;
+}
+interface RawPriceResponse {
+  month: RawSeries[] | null;
+  quarter: RawSeries[] | null;
+  paging?: { current_page: number; last_page: number; total_items: number };
+}
+interface RawCalculator {
+  request: { code: number; sum: number; from_date: string; to_date: string };
+  answer: {
+    from_value: number;
+    to_value: number;
+    base_year: string;
+    from_index_date: string;
+    from_index_value: number;
+    to_index_date: string;
+    to_index_value: number;
+    chaining_coefficient: number;
+    change_percent: number;
+  };
+}
+
+/* ------------------------------ public shapes ----------------------------- */
+
+export interface IndexSeries {
+  code: number;
+  name: string;
+  frequency: "monthly" | "quarterly";
+  /** Ascending by period. */
+  points: IndexPoint[];
+}
+
+export interface SeriesQuery {
+  start?: YearMonth;
+  end?: YearMonth;
+  last?: number;
+  coefficients?: boolean;
+  lang?: "en" | "he";
+}
+
+export interface LatestIndexResult {
+  code: number;
+  name: string;
+  name_he: string | null;
+  frequency: "monthly" | "quarterly";
+  latest: IndexPoint & { published_on?: string };
+  /** Most recent observations, newest last. */
+  recent: IndexPoint[];
+  change_over_window_pct: number | null;
+  source: string;
+}
+
+export interface HistoryResult {
+  code: number;
+  name: string;
+  frequency: "monthly" | "quarterly";
+  start: string;
+  end: string;
+  count: number;
+  first: IndexPoint | null;
+  last: IndexPoint | null;
+  /** Chain-linked change from first to last, percent (correct across base changes). */
+  change_pct: number | null;
+  /** Compound annual rate implied by change_pct. */
+  annualized_pct: number | null;
+  rebased_to: string;
+  min: { period: string; value: number } | null;
+  max: { period: string; value: number } | null;
+  base_changes: BaseChange[];
+  observations: (IndexPoint & { rebased_value: number })[];
+  truncated: boolean;
+  source: string;
+}
+
+export interface CompareRow {
+  code: number;
+  name: string;
+  from: { period: string; value: number; base: string };
+  to: { period: string; value: number; base: string };
+  change_pct: number;
+  annualized_pct: number | null;
+}
+
+export interface CompareResult {
+  start: string;
+  end: string;
+  ranked: CompareRow[];
+  missing: { code: number; reason: string }[];
+  source: string;
+}
+
+export interface CpiSummaryRow {
+  code: number;
+  name: string;
+  name_he: string;
+  value: number;
+  base: string;
+  monthly_pct: number | null;
+  yoy_pct: number | null;
+}
+
+export interface CpiSummaryResult {
+  period: string;
+  published_on: string;
+  headline: CpiSummaryRow | null;
+  /** Core-inflation measures (CPI excluding volatile or special components). */
+  core: CpiSummaryRow[];
+  /** Main consumption groups. */
+  groups: CpiSummaryRow[];
+  fastest_rising_yoy: CpiSummaryRow[];
+  falling_yoy: CpiSummaryRow[];
+  source: string;
+}
+
+export interface LinkedAmountResult {
+  amount: number;
+  code: number;
+  name: string;
+  /** "index_months" = actual index of the given months (מדד בגין); "dates" = index known on each date (המדד הידוע). */
+  method: "index_months" | "dates";
+  from: { period: string; value: number; base?: string; date?: string };
+  to: { period: string; value: number; base?: string; date?: string };
+  chaining_coefficient: number;
+  factor: number;
+  change_pct: number;
+  linked_amount: number;
+  difference: number;
+  no_decrease: boolean;
+  floor_applied: boolean;
+  computed_by: string;
+  source: string;
+}
+
+/* --------------------------------- client --------------------------------- */
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function toPoint(d: RawDatum, withPrev: boolean): IndexPoint {
+  const quarterly = d.month === undefined && d.quarter !== undefined;
+  const point: IndexPoint = {
+    period: quarterly ? `${d.year}-Q${d.quarter}` : formatMonth({ year: d.year, month: d.month ?? 1 }),
+    year: d.year,
+    value: d.currBase.value,
+    base: d.currBase.baseDesc,
+    percent_change: d.percent ?? null,
+    percent_change_yoy: d.percentYear ?? null,
+  };
+  if (quarterly) point.quarter = d.quarter;
+  else point.month = d.month;
+  if (withPrev && d.prevBase?.length) {
+    point.prev_bases = d.prevBase.map((b) => ({ base: b.baseDesc, value: b.value, coefficient: b.coeff }));
+  }
+  return point;
+}
+
+function stripPrev(p: IndexPoint): IndexPoint {
+  const { prev_bases: _ignored, ...rest } = p;
+  return rest;
+}
+
+export class CbsClient {
+  private readonly baseUrl: string;
+  private readonly fetchImpl: typeof fetch;
+  private readonly userAgent: string;
+  private readonly timeoutMs: number;
+  private readonly retries: number;
+  private readonly retryDelayMs: number;
+  private readonly cacheTtlMs: number;
+  private readonly catalogTtlMs: number;
+  private readonly cache: TtlCache<unknown>;
+  private readonly now: () => Date;
+
+  constructor(options: CbsClientOptions = {}) {
+    this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
+    this.userAgent = options.userAgent ?? DEFAULT_USER_AGENT;
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.retries = Math.max(0, options.retries ?? DEFAULT_RETRIES);
+    this.retryDelayMs = Math.max(0, options.retryDelayMs ?? 500);
+    this.cacheTtlMs = Math.max(0, options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS);
+    this.catalogTtlMs = this.cacheTtlMs === 0 ? 0 : Math.max(0, options.catalogCacheTtlMs ?? DEFAULT_CATALOG_CACHE_TTL_MS);
+    this.now = options.now ?? (() => new Date());
+    this.cache = new TtlCache<unknown>(this.cacheTtlMs || this.catalogTtlMs, options.cacheMaxEntries ?? DEFAULT_CACHE_MAX_ENTRIES, () =>
+      this.now().getTime(),
+    );
+  }
+
+  clearCache(): void {
+    this.cache.clear();
+  }
+
+  get cacheSize(): number {
+    return this.cache.size;
+  }
+
+  /** Build an API URL. `format=json&download=false` are always added. */
+  url(path: string, params: Record<string, string | number | boolean | undefined>): string {
+    const u = new URL(`${this.baseUrl}/${path.replace(/^\/+/, "")}`);
+    for (const [k, v] of Object.entries(params)) if (v !== undefined) u.searchParams.set(k, String(v));
+    u.searchParams.set("format", "json");
+    u.searchParams.set("download", "false");
+    return u.toString();
+  }
+
+  private getJson<T>(url: string, ttl = this.cacheTtlMs): Promise<T> {
+    return this.cache.getOrCreate(url, () => this.fetchJson(url), ttl) as Promise<T>;
+  }
+
+  private async fetchJson(url: string): Promise<unknown> {
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= this.retries; attempt++) {
+      if (attempt > 0) await sleep(this.retryDelayMs * attempt);
+      try {
+        return await this.fetchOnce(url);
+      } catch (err) {
+        lastError = err;
+        if (err instanceof CbsApiError && !err.retryable) throw err;
+      }
+    }
+    if (lastError instanceof CbsApiError) throw lastError;
+    throw new CbsApiError(`CBS API request failed after ${this.retries + 1} attempts: ${(lastError as Error)?.message ?? lastError}`, undefined, true);
+  }
+
+  private async fetchOnce(url: string): Promise<unknown> {
+    let res: Response;
+    try {
+      res = await this.fetchImpl(url, {
+        headers: { Accept: "application/json", "User-Agent": this.userAgent },
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+    } catch (err) {
+      const e = err as Error;
+      const reason = e?.name === "TimeoutError" ? `timed out after ${this.timeoutMs} ms` : e?.message ?? String(err);
+      throw new CbsApiError(`CBS API unreachable (${reason})`, undefined, true);
+    }
+    const text = await res.text();
+    if (!res.ok) {
+      let message = text.slice(0, 200);
+      try {
+        message = (JSON.parse(text) as { Message?: string }).Message ?? message;
+      } catch {
+        /* not JSON */
+      }
+      // The calculator answers 500 "Error: Calculator Data" for invalid input; that is not transient.
+      const validation = /calculator data/i.test(message);
+      throw new CbsApiError(`CBS API HTTP ${res.status}: ${message}`, res.status, res.status >= 500 && !validation);
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new CbsApiError("CBS API returned a non-JSON response", res.status, true);
+    }
+  }
+
+  private today() {
+    return israelToday(this.now());
+  }
+
+  /* ------------------------------- catalog ------------------------------- */
+
+  async getCatalog(): Promise<Catalog> {
+    const [en, he] = await Promise.all([
+      this.getJson<RawTree>(this.url("catalog/tree", { lang: "en" }), this.catalogTtlMs),
+      this.getJson<RawTree>(this.url("catalog/tree", { lang: "he" }), this.catalogTtlMs),
+    ]);
+    return buildCatalog(en, he);
+  }
+
+  async listChapters(): Promise<{ chapters: CatalogChapter[]; index_count: number; source: string }> {
+    const catalog = await this.getCatalog();
+    return { chapters: catalog.chapters, index_count: catalog.indices.length, source: SOURCE };
+  }
+
+  async searchIndices(query: string, options: { chapter?: string; limit?: number; include_inactive?: boolean } = {}) {
+    const catalog = await this.getCatalog();
+    if (options.chapter && !catalog.chapters.some((c) => c.id === options.chapter)) {
+      throw new Error(`Unknown chapter "${options.chapter}". Valid: ${catalog.chapters.map((c) => c.id).join(", ")}`);
+    }
+    const results: SearchHit[] = searchCatalog(catalog, query, {
+      chapter: options.chapter,
+      limit: options.limit,
+      includeInactive: options.include_inactive,
+    });
+    return { query, count: results.length, results, source: SOURCE };
+  }
+
+  /* -------------------------------- series ------------------------------- */
+
+  /** Fetch one or more index series (follows paging). Throws if none of the codes has data. */
+  async getSeries(codes: number[], query: SeriesQuery = {}): Promise<IndexSeries[]> {
+    const params: Record<string, string | number | boolean | undefined> = {
+      id: codes.join(","),
+      lang: query.lang ?? "en",
+      startPeriod: query.start ? apiPeriod(query.start) : undefined,
+      endPeriod: query.end ? apiPeriod(query.end) : undefined,
+      last: query.last,
+      coef: query.coefficients ? true : undefined,
+      PageSize: PAGE_SIZE,
+    };
+    const merged = new Map<string, IndexSeries>();
+    for (let page = 1; ; page++) {
+      const raw = await this.getJson<RawPriceResponse>(this.url("data/price", { ...params, Page: page > 1 ? page : undefined }));
+      for (const [list, frequency] of [
+        [raw.month, "monthly"],
+        [raw.quarter, "quarterly"],
+      ] as const) {
+        for (const s of list ?? []) {
+          const key = `${s.code}|${frequency}`;
+          let series = merged.get(key);
+          if (!series) {
+            series = { code: s.code, name: (s.name ?? "").trim(), frequency, points: [] };
+            merged.set(key, series);
+          }
+          for (const d of s.date ?? []) series.points.push(toPoint(d, Boolean(query.coefficients)));
+        }
+      }
+      const paging = raw.paging;
+      if (!paging || paging.last_page <= page) break;
+      if (page >= 50) break;
+    }
+    // Prefer the monthly series of a code; fall back to quarterly when that is all CBS has.
+    const out: IndexSeries[] = [];
+    for (const code of codes) {
+      const s = merged.get(`${code}|monthly`)?.points.length ? merged.get(`${code}|monthly`) : merged.get(`${code}|quarterly`);
+      if (!s || s.points.length === 0) continue;
+      s.points.sort((a, b) => a.year - b.year || (a.month ?? a.quarter ?? 0) - (b.month ?? b.quarter ?? 0));
+      out.push(s);
+    }
+    return out;
+  }
+
+  private async nameHe(code: number): Promise<string | null> {
+    try {
+      return (await this.getCatalog()).byCode.get(code)?.name_he || null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async displayName(series: IndexSeries): Promise<string> {
+    if (series.name) return series.name;
+    try {
+      return (await this.getCatalog()).byCode.get(series.code)?.name ?? `Index ${series.code}`;
+    } catch {
+      return `Index ${series.code}`;
+    }
+  }
+
+  async getLatestIndex(code: number, periods = 13): Promise<LatestIndexResult> {
+    const n = Math.max(1, Math.min(Math.floor(periods), 120));
+    const [series] = await this.getSeries([code], { last: n, coefficients: true });
+    if (!series) throw new Error(`No data for index code ${code}. Use search_indices to find a valid code.`);
+    const pts = series.points;
+    const latest = pts[pts.length - 1];
+    const change = pts.length > 1 ? round((link(pts[0], latest).ratio - 1) * 100, 2) : null;
+    const latestOut: IndexPoint & { published_on?: string } = stripPrev(latest);
+    if (latest.month) latestOut.published_on = publicationDate({ year: latest.year, month: latest.month });
+    return {
+      code,
+      name: await this.displayName(series),
+      name_he: await this.nameHe(code),
+      frequency: series.frequency,
+      latest: latestOut,
+      recent: pts.map(stripPrev),
+      change_over_window_pct: change,
+      source: SOURCE,
+    };
+  }
+
+  async getHistory(code: number, start: string, end?: string): Promise<HistoryResult> {
+    const from = parseMonth(start, "start_month");
+    const to = end ? parseMonth(end, "end_month") : this.today();
+    if (monthsBetween(from, to) < 0) throw new Error("start_month must not be after end_month");
+    const [series] = await this.getSeries([code], { start: from, end: to, coefficients: true });
+    if (!series) throw new Error(`No data for index code ${code} between ${formatMonth(from)} and ${formatMonth(to)}`);
+    const pts = series.points;
+    const first = pts[0];
+    const last = pts[pts.length - 1];
+    const { base, values } = rebaseToLatest(pts);
+    let min = 0;
+    let max = 0;
+    values.forEach((v, i) => {
+      if (v < values[min]) min = i;
+      if (v > values[max]) max = i;
+    });
+    const ratio = link(first, last).ratio;
+    const spanMonths = series.frequency === "monthly" ? monthsBetween(first as YearMonth, last as YearMonth) : (pts.length - 1) * 3;
+    const observations = pts.map((p, i) => ({ ...stripPrev(p), rebased_value: round(values[i], 4) }));
+    const truncated = observations.length > HISTORY_MAX_POINTS;
+    return {
+      code,
+      name: await this.displayName(series),
+      frequency: series.frequency,
+      start: formatMonth(from),
+      end: formatMonth(to),
+      count: pts.length,
+      first: stripPrev(first),
+      last: stripPrev(last),
+      change_pct: round((ratio - 1) * 100, 2),
+      annualized_pct: spanMonths >= 12 ? round((ratio ** (12 / spanMonths) - 1) * 100, 2) : null,
+      rebased_to: base,
+      min: { period: pts[min].period, value: round(values[min], 4) },
+      max: { period: pts[max].period, value: round(values[max], 4) },
+      base_changes: baseChanges(pts),
+      observations: truncated ? observations.slice(-HISTORY_MAX_POINTS) : observations,
+      truncated,
+      source: SOURCE,
+    };
+  }
+
+  async compareIndices(codes: number[], start: string, end?: string): Promise<CompareResult> {
+    const unique = [...new Set(codes)];
+    if (unique.length === 0) throw new Error("Pass at least one index code");
+    if (unique.length > MAX_COMPARE_CODES) throw new Error(`Compare at most ${MAX_COMPARE_CODES} indices at once`);
+    const from = parseMonth(start, "start_month");
+    const to = end ? parseMonth(end, "end_month") : undefined;
+    if (to && monthsBetween(from, to) <= 0) throw new Error("end_month must be after start_month");
+    // The API has no point-in-time query, so fetch the range and use its endpoints.
+    const series = await this.getSeries(unique, { start: from, end: to, coefficients: true });
+    const ranked: CompareRow[] = [];
+    const missing: { code: number; reason: string }[] = [];
+    for (const code of unique) {
+      const s = series.find((x) => x.code === code);
+      if (!s) {
+        missing.push({ code, reason: "no data in range (unknown or discontinued code)" });
+        continue;
+      }
+      if (s.frequency !== "monthly") {
+        missing.push({ code, reason: "quarterly series; use get_index_history" });
+        continue;
+      }
+      const a = s.points.find((p) => p.period === formatMonth(from));
+      const b = s.points[s.points.length - 1];
+      if (!a) {
+        missing.push({ code, reason: `no observation for ${formatMonth(from)}` });
+        continue;
+      }
+      if (to && b.period !== formatMonth(to)) {
+        missing.push({ code, reason: `no observation for ${formatMonth(to)} yet (latest ${b.period})` });
+        continue;
+      }
+      const ratio = link(a, b).ratio;
+      const span = monthsBetween(a as YearMonth, b as YearMonth);
+      ranked.push({
+        code,
+        name: await this.displayName(s),
+        from: { period: a.period, value: a.value, base: a.base },
+        to: { period: b.period, value: b.value, base: b.base },
+        change_pct: round((ratio - 1) * 100, 2),
+        annualized_pct: span >= 12 ? round((ratio ** (12 / span) - 1) * 100, 2) : null,
+      });
+    }
+    ranked.sort((x, y) => y.change_pct - x.change_pct);
+    return {
+      start: formatMonth(from),
+      end: to ? formatMonth(to) : (ranked[0]?.to.period ?? "latest"),
+      ranked,
+      missing,
+      source: SOURCE,
+    };
+  }
+
+  async getCpiSummary(): Promise<CpiSummaryResult> {
+    const [series, catalog] = await Promise.all([
+      this.getSeries(CPI_SUMMARY_CODES, { last: 1 }),
+      this.getCatalog().catch(() => undefined),
+    ]);
+    let period = "";
+    const rows: CpiSummaryRow[] = [];
+    for (const code of CPI_SUMMARY_CODES) {
+      const s = series.find((x) => x.code === code);
+      if (!s) continue;
+      const p = s.points[s.points.length - 1];
+      if (code === CPI_CODE || !period) period = p.period;
+      const entry = catalog?.byCode.get(code);
+      rows.push({
+        code,
+        name: s.name || entry?.name || `Index ${code}`,
+        name_he: entry?.name_he ?? "",
+        value: p.value,
+        base: p.base,
+        monthly_pct: p.percent_change,
+        yoy_pct: p.percent_change_yoy,
+      });
+    }
+    const headline = rows.find((r) => r.code === CPI_CODE) ?? null;
+    const groups = rows.filter((r) => CPI_GROUP_CODES.includes(r.code));
+    const withYoy = groups.filter((r) => r.yoy_pct !== null) as (CpiSummaryRow & { yoy_pct: number })[];
+    return {
+      period,
+      published_on: /^\d{4}-\d{2}$/.test(period) ? publicationDate(parseMonth(period)) : "",
+      headline,
+      core: rows.filter((r) => CPI_CORE_CODES.includes(r.code)),
+      groups,
+      fastest_rising_yoy: [...withYoy].sort((a, b) => b.yoy_pct - a.yoy_pct).slice(0, 3),
+      falling_yoy: withYoy.filter((r) => r.yoy_pct < 0).sort((a, b) => a.yoy_pct - b.yoy_pct),
+      source: SOURCE,
+    };
+  }
+
+  /* ------------------------------ calculator ----------------------------- */
+
+  /**
+   * Index-link an amount (הצמדה למדד).
+   * - from_month/to_month: actual index of those months (מדד בגין), computed
+   *   locally from the published series with chaining coefficients. Works in
+   *   both directions.
+   * - from_date/to_date: index known on each date (המדד הידוע), via the
+   *   official CBS calculator.
+   */
+  async calculateLinkedAmount(input: {
+    amount: number;
+    code?: number;
+    from_month?: string;
+    to_month?: string;
+    from_date?: string;
+    to_date?: string;
+    no_decrease?: boolean;
+  }): Promise<LinkedAmountResult> {
+    const code = input.code ?? CPI_CODE;
+    const noDecrease = Boolean(input.no_decrease);
+    if (!Number.isFinite(input.amount)) throw new Error("amount must be a finite number");
+    const byMonths = input.from_month !== undefined;
+    const byDates = input.from_date !== undefined;
+    if (byMonths === byDates) throw new Error("Pass either from_month (YYYY-MM) or from_date (YYYY-MM-DD), not both");
+    if (byMonths && input.to_date) throw new Error("Use to_month together with from_month");
+    if (byDates && input.to_month) throw new Error("Use to_date together with from_date");
+
+    if (byDates) return this.linkByDates(code, input.amount, input.from_date!, input.to_date, noDecrease);
+
+    const from = parseMonth(input.from_month!, "from_month");
+    const to = input.to_month ? parseMonth(input.to_month, "to_month") : undefined;
+    const lo = to && monthsBetween(to, from) > 0 ? to : from;
+    const hi = to && monthsBetween(to, from) > 0 ? from : to;
+    const [series] = await this.getSeries([code], { start: lo, end: hi, coefficients: true });
+    if (!series || series.frequency !== "monthly") {
+      throw new Error(`No monthly data for index code ${code} from ${formatMonth(lo)}${hi ? ` to ${formatMonth(hi)}` : ""}`);
+    }
+    const a = series.points.find((p) => p.period === formatMonth(from));
+    const b = to ? series.points.find((p) => p.period === formatMonth(to)) : series.points[series.points.length - 1];
+    const latest = series.points[series.points.length - 1].period;
+    if (!a) throw new Error(`Index ${code} has no published value for ${formatMonth(from)} (latest available: ${latest})`);
+    if (!b) throw new Error(`Index ${code} has no published value for ${formatMonth(to!)} yet (latest available: ${latest})`);
+    const l = link(a, b);
+    const { result, floor_applied } = linkAmount(input.amount, l.ratio, noDecrease);
+    return {
+      amount: input.amount,
+      code,
+      name: await this.displayName(series),
+      method: "index_months",
+      from: { period: a.period, value: a.value, base: a.base },
+      to: { period: b.period, value: b.value, base: b.base },
+      chaining_coefficient: round(l.chaining_coefficient, 6),
+      factor: round(l.ratio, 6),
+      change_pct: round((l.ratio - 1) * 100, 3),
+      linked_amount: round(result, 2),
+      difference: round(result - input.amount, 2),
+      no_decrease: noDecrease,
+      floor_applied,
+      computed_by: "cbs-mcp (published index values linked with CBS chaining coefficients)",
+      source: SOURCE,
+    };
+  }
+
+  private async linkByDates(code: number, amount: number, fromDate: string, toDate: string | undefined, noDecrease: boolean): Promise<LinkedAmountResult> {
+    const today = this.today();
+    const from = parseDate(fromDate, "from_date");
+    const to = toDate ? parseDate(toDate, "to_date") : today;
+    if (formatDate(to) > formatDate(today)) throw new Error("to_date cannot be in the future (the index for it is not known yet)");
+    if (formatDate(from) >= formatDate(to)) {
+      throw new Error("from_date must be before to_date (to deflate an amount use from_month/to_month instead)");
+    }
+    const url = this.url(`data/calculator/${code}`, {
+      value: amount,
+      date: calculatorDate(from),
+      toDate: calculatorDate(to),
+      lang: "en",
+    });
+    let raw: RawCalculator;
+    try {
+      raw = await this.getJson<RawCalculator>(url);
+    } catch (err) {
+      if (err instanceof CbsApiError && err.status === 500 && !err.retryable) {
+        throw new Error(
+          `The CBS calculator rejected this request (index ${code}, ${formatDate(from)} -> ${formatDate(to)}). Check the code with search_indices; the index may not cover these dates.`,
+        );
+      }
+      throw err;
+    }
+    const ans = raw.answer;
+    const ratio = ans.to_value / ans.from_value;
+    // Recompute the exact factor from the published values when possible (the calculator rounds to agorot).
+    const exact = (ans.to_index_value * ans.chaining_coefficient) / ans.from_index_value;
+    const factor = Number.isFinite(ratio) && amount !== 0 ? ratio : exact;
+    const floor = noDecrease && factor < 1;
+    const result = floor ? amount : ans.to_value;
+    const name = (await this.getCatalog().catch(() => undefined))?.byCode.get(code)?.name ?? `Index ${code}`;
+    const period = (s: string) => s.split("/").map((x) => {
+      const [y, m] = x.split("-");
+      return `${y}-${m.padStart(2, "0")}`;
+    }).join("/");
+    return {
+      amount,
+      code,
+      name,
+      method: "dates",
+      from: { period: period(ans.from_index_date), value: ans.from_index_value, base: ans.base_year, date: formatDate(from) },
+      // The calculator reports the base of the "from" index only; the "to" value is on the index's current base.
+      to: { period: period(ans.to_index_date), value: ans.to_index_value, date: formatDate(to) },
+      chaining_coefficient: ans.chaining_coefficient,
+      factor: round(factor, 6),
+      change_pct: ans.change_percent,
+      linked_amount: round(result, 2),
+      difference: round(result - amount, 2),
+      no_decrease: noDecrease,
+      floor_applied: floor,
+      computed_by: "official CBS index calculator (known index on each date)",
+      source: SOURCE,
+    };
+  }
+}
+
