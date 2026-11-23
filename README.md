@@ -15,7 +15,7 @@
 
 <p align="center"><a href="#quick-start">Quick start</a> · <a href="#tools">Tools</a> · <a href="#live-example">Live example</a> · <a href="#index-linkage-done-right">Index linkage</a> · <a href="#architecture">Architecture</a> · <a href="#roadmap">Roadmap</a></p>
 
-A [Model Context Protocol](https://modelcontextprotocol.io) server that gives AI agents the official price indices of the **Israel Central Bureau of Statistics** (הלשכה המרכזית לסטטיסטיקה): the CPI (מדד המחירים לצרכן) and its ~350 components, dwelling prices, residential/commercial building inputs (מדד תשומות הבנייה), road construction, agriculture, producer prices and more — about **1,350 indices** with bilingual search, chain-linked history across base changes, multi-index comparison, a one-call CPI summary and an **index-linkage calculator** that matches the official CBS calculator to the agora.
+A [Model Context Protocol](https://modelcontextprotocol.io) server that gives AI agents the official price indices of the **Israel Central Bureau of Statistics** (הלשכה המרכזית לסטטיסטיקה): the CPI (מדד המחירים לצרכן) and its ~350 components, dwelling prices, residential/commercial building inputs (מדד תשומות הבנייה), road construction, agriculture, producer prices and more — about **1,350 indices** with bilingual search, chain-linked history across base changes, multi-index comparison, year-by-year inflation tables, a one-call CPI summary and an **index-linkage calculator** that matches the official CBS calculator to the agora.
 
 It talks directly to the CBS's free, public price-index API (published by the [CBS](https://www.cbs.gov.il)) at `api.cbs.gov.il`: no API key, no scraping.
 
@@ -31,6 +31,7 @@ Part of a small family of Israeli MCP servers: [boi-mcp](https://github.com/Shti
 | `get_index_history` | History between `start_month` and `end_month`: every observation as published **plus `rebased_value` on the latest base**, the chain-linked `change_pct`, `annualized_pct`, min/max and the `base_changes` (with coefficients) inside the range. |
 | `compare_indices` | Rank up to 12 indices by their chain-linked change between two months (default: the CPI and its main groups), with annualized rates and a `missing` list explaining any gaps. One API request. |
 | `get_cpi_summary` | The latest CPI in one call: headline value, monthly and 12-month inflation, four `core` measures (ex. fruit/vegetables/housing, ex. energy...) and the 10 main consumption `groups`, plus the `fastest_rising_yoy` and `falling_yoy` groups. One API request. |
+| `get_annual_changes` | **Annual inflation by year.** For each year between `start_year` and `end_year` (default: the last 10 years): the December-over-December change (Q4-over-Q4 for quarterly series; year-to-date for the current year), the 12-month rate exactly as CBS published it and the change of the annual average. Summary: cumulative and average annual change, highest and lowest year. For the CPI every year is checked against the Bank of Israel **1%–3% target** (since 2003). Works for any index (home prices, building inputs...) back to 1951. |
 | `calculate_linked_amount` | **הצמדה למדד.** Adjust an `amount` by any monthly index, either by **index months** (`from_month`/`to_month`, the actual index — מדד בגין — computed locally, both directions) or by **dates** (`from_date`/`to_date`, the index *known* on each date — המדד הידוע — via the official CBS calculator). `no_decrease` applies a contract-style index floor. |
 
 ### Resources
@@ -40,6 +41,7 @@ Part of a small family of Israeli MCP servers: [boi-mcp](https://github.com/Shti
 | `cbs://chapters` | Catalog chapters and subjects (same as `list_chapters`) |
 | `cbs://featured` | Hand-picked indices (CPI, core CPI, housing, construction inputs...) and what each is used for — no network |
 | `cbs://cpi/latest` | The latest CPI summary |
+| `cbs://cpi/annual` | Annual CPI inflation for the last 10 years against the BOI target |
 | `cbs://index/{code}` | Latest value and last 13 observations of any index; the template lists and auto-completes the featured codes |
 
 Every tool returns human-readable JSON text and `structuredContent`. Bad input (unknown code, malformed month, a month that isn't published yet, a future date) produces an MCP `isError` result with a clear message instead of crashing the session.
@@ -51,6 +53,7 @@ Index-linked amounts are everywhere in Israel — rent, alimony, salaries, apart
 - **Base changes.** The CBS moves indices to a new base every few years (CPI: "Average 2022" → "Average 2024" in January 2025, coefficient **1.074**). Dividing a 2019 value (100.8, base 2018) by a 2025 value (103.6, base 2024) gives +2.8% instead of the real **+17.25%**. cbs-mcp requests the API's chaining data (`coef=true`), which carries each observation's value on every older base, and always compares on a common base.
 - **Known index vs. index month.** Contracts usually link to the index *known* on the payment date. CBS publishes month M on the 15th of M+1 at 18:30, so on 1–15 of a month the known index is two months back and from the 16th it is last month's. The `from_date`/`to_date` mode delegates to the official CBS calculator, which applies this rule; `from_month`/`to_month` uses exactly the months you name.
 - **Both agree.** `100 ₪` from the November 2019 CPI to the November 2025 CPI computed locally (chaining coefficient 1.140778) gives **117.25 ₪** — the same result the official calculator returns for 2020-01-01 → 2026-01-01. This exact case is a regression test.
+- **The 1985 rescale.** In January 1985 the CBS divided the CPI by 100 without changing its base label ("Average 1980": 10,754.8 in December 1984, 113.2 in January 1985), and the coefficient into "Average 1985" is on the old scale. A naive link from December 1984 to December 1985 says **−97%**; cbs-mcp detects steps that contradict the published monthly change, rescales by the power of ten and gets CBS's **+185.2%**. Every year from 1952 to today matches the published annual rate.
 - **Calculator quirks handled.** The CBS calculator parses dates as `MM-DD-YYYY` (so `01-06-2023` is 6 January), answers HTTP 500 for future dates or reversed ranges, and the API drops a share of connections. cbs-mcp sends US-ordered dates, validates input up front, retries transient failures with backoff and turns validation errors into readable messages.
 
 ## Quick start
@@ -89,7 +92,7 @@ Then ask your agent things like:
 ```bash
 npx -y github:Shtibel1/cbs-mcp --http --port 3000
 # → cbs-mcp listening on http://127.0.0.1:3000/mcp
-curl http://127.0.0.1:3000/healthz   # {"status":"ok","name":"cbs-mcp","version":"0.1.0"}
+curl http://127.0.0.1:3000/healthz   # {"status":"ok","name":"cbs-mcp","version":"0.2.0"}
 ```
 
 ```json
@@ -142,6 +145,9 @@ Real output from the built server against the live CBS API, run on **2026-11-22*
 | `calculate_linked_amount { 100, from_date 2020-01-01, to_date 2026-01-01 }` | **117.25 ₪** from the official calculator (known indices 2019-11 → 2025-11) |
 | `calculate_linked_amount { 1,000,000, code 200010, from_date 2023-06-01, to_date 2026-11-01 }` | **1,115,607.12 ₪** — residential building inputs, known index 2023-04 → 2026-09, coefficient 1.387 |
 | `calculate_linked_amount { 5000, from_month 2026-08, to_month 2026-10, no_decrease }` | CPI fell 0.57% → floor applied, **5,000 ₪** |
+| `get_annual_changes { 120010 }` | 2017–2026: 0.4 · 0.8 · 0.6 · −0.7 · 2.8 · **5.3** · 3.0 · 3.2 · 2.6 (%, Dec/Dec) and **+1.54%** in 2026 through October; 3 of 9 years inside the 1–3% target (2 above, 4 below), **+19.36%** cumulative |
+| `get_annual_changes { 120010, 1983 → 1987 }` | 190.7% · **444.9%** · 185.2% · 19.7% · 16.1% — hyperinflation and the 1985 stabilization plan, across the 1985 rescale |
+| `get_annual_changes { 40010, 2020 → 2025 }` | Home prices +4.0% · +13.1% · **+14.7%** · −1.0% · +7.7% · −1.0% |
 | `search_indices { "שכר דירה" }` | `120460` Rent (שכר דירה פרטי, ציבורי ושכירות ארוכת טווח בפיקוח ממשלתי) |
 
 The first call loads the bilingual catalog (~1.4 s); later searches are served from memory in ~20 ms.
@@ -211,7 +217,8 @@ flowchart LR
 ```
 src/
   lib/cbs.ts       injectable-fetch client: retries, paging, series parsing, history, compare, CPI summary, calculator
-  lib/linkage.ts   chain-linking across base changes, rebasing to the latest base, base-change detection, index floor
+  lib/linkage.ts   chain-linking across base changes, rebasing to the latest base, base-change and scale-break detection, index floor
+  lib/annual.ts    year-by-year tables: Dec/Dec, annual average, year-to-date, inflation-target check
   lib/catalog.ts   merges the English and Hebrew catalog trees; bilingual search with aliases and niqqud-insensitive matching
   lib/months.ts    YYYY-MM / MM-YYYY / MM-DD-YYYY formats, known-index rule, publication dates, Israeli "today"
   lib/featured.ts  hand-picked index codes and the CPI summary basket
@@ -224,8 +231,8 @@ scripts/
   record-fixtures.mjs  re-records every fixture from the live API and prints a live check of each tool
 test/
   scenarios.mjs    the live calls whose responses are recorded (shared by the recorder and the tests)
-  fixtures/        real CBS API responses recorded on 2026-11-22
-  *.test.ts        75 vitest tests; fetch replays the fixtures, so CI never hits the network
+  fixtures/        real CBS API responses recorded on 2026-11-22 and 2026-11-23
+  *.test.ts        94 vitest tests; fetch replays the fixtures, so CI never hits the network
 ```
 
 ## Development
@@ -248,6 +255,7 @@ This is an unofficial client. All index data comes from the [Israel Central Bure
 - [ ] Quarterly producer-price and services indices in `compare_indices`
 - [ ] Linked-payment schedules (monthly rent or instalments linked over a period)
 - [ ] Exact publication calendar for the known-index rule when the 15th falls on a weekend or holiday
+- [x] Year-by-year inflation tables with the BOI target check; 1985 rescale repaired (v0.2.0)
 - [x] Chain-linked history and comparison across base changes (v0.1.0)
 - [x] Official-calculator cross-check for known-index linkage (v0.1.0)
 

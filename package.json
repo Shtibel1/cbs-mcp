@@ -1,6 +1,6 @@
 {
   "name": "cbs-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MCP server for the Israel Central Bureau of Statistics price indices: CPI (מדד המחירים לצרכן), housing, construction inputs, chain-linked history and an index-linkage (הצמדה למדד) calculator",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

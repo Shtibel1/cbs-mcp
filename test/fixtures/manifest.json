@@ -1,10 +1,10 @@
 {
-  "/index/catalog/tree?download=false&format=json&lang=en": {
-    "file": "catalog-tree-ea49b08d33.json",
-    "status": 200
-  },
   "/index/catalog/tree?download=false&format=json&lang=he": {
     "file": "catalog-tree-8329212873.json",
+    "status": 200
+  },
+  "/index/catalog/tree?download=false&format=json&lang=en": {
+    "file": "catalog-tree-ea49b08d33.json",
     "status": 200
   },
   "/index/data/price?coef=true&download=false&format=json&id=120010&lang=en&last=13&PageSize=1000": {
@@ -57,6 +57,38 @@
   },
   "/index/data/price?coef=true&download=false&format=json&id=120010&lang=en&PageSize=1000&startPeriod=12-2024": {
     "file": "data-price-4a36e2a0d4.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&endPeriod=12-2026&format=json&id=120010&lang=en&PageSize=1000&startPeriod=01-2016": {
+    "file": "data-price-b41a693043.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&endPeriod=12-2006&format=json&id=120010&lang=en&PageSize=1000&startPeriod=01-1999": {
+    "file": "data-price-7a82fb0170.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&endPeriod=12-2025&format=json&id=40010&lang=en&PageSize=1000&startPeriod=01-2019": {
+    "file": "data-price-12aed1e433.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&endPeriod=12-2026&format=json&id=194160&lang=en&PageSize=1000&startPeriod=01-2022": {
+    "file": "data-price-ece151e6ce.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&endPeriod=12-1987&format=json&id=120010&lang=en&PageSize=1000&startPeriod=01-1982": {
+    "file": "data-price-976c86bb3a.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&endPeriod=06-1986&format=json&id=120010&lang=en&PageSize=1000&startPeriod=06-1984": {
+    "file": "data-price-e049f28083.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&endPeriod=12-1985&format=json&id=120010&lang=en&PageSize=1000&startPeriod=12-1984": {
+    "file": "data-price-06c9bfad4e.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&endPeriod=12-2025&format=json&id=999999&lang=en&PageSize=1000&startPeriod=01-2023": {
+    "file": "data-price-3ca35d2909.json",
     "status": 200
   }
 }

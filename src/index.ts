@@ -14,6 +14,7 @@ export {
   SOURCE,
 } from "./lib/cbs.js";
 export type {
+  AnnualChangesResult,
   CbsClientOptions,
   CompareResult,
   CompareRow,
@@ -27,10 +28,12 @@ export type {
 } from "./lib/cbs.js";
 export { buildCatalog, normalizeText, searchCatalog } from "./lib/catalog.js";
 export type { Catalog, CatalogChapter, CatalogIndex, CatalogSubject, SearchHit } from "./lib/catalog.js";
-export { baseChanges, link, linkAmount, rebaseToLatest, valueOnBase } from "./lib/linkage.js";
+export { baseChanges, continuousSeries, link, linkAmount, linkInSeries, rebaseToLatest, valueOnBase } from "./lib/linkage.js";
 export type { BaseChange, IndexPoint, LinkResult, PrevBaseValue } from "./lib/linkage.js";
 export { calculatorDate, israelToday, knownIndexMonth, parseDate, parseMonth, publicationDate } from "./lib/months.js";
 export { CPI_CODE, CPI_CORE_CODES, CPI_GROUP_CODES, CPI_SUMMARY_CODES, FEATURED_INDICES } from "./lib/featured.js";
+export { annualChanges, BOI_TARGET_BAND } from "./lib/annual.js";
+export type { AnnualChangeRow, AnnualChangesSummary, AnnualChangesTable } from "./lib/annual.js";
 export { TtlCache } from "./lib/cache.js";
 export { createServer } from "./server.js";
 export { startHttpServer, parseAllowedOrigins } from "./http.js";

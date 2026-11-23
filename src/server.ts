@@ -127,6 +127,23 @@ export function createServer(options: CbsClientOptions | CbsClient = {}): McpSer
   );
 
   server.registerTool(
+    "get_annual_changes",
+    {
+      title: "Annual inflation by year (שיעור אינפלציה שנתי)",
+      description:
+        "Year-by-year change of a CBS index, e.g. Israel's annual inflation rate for each of the last 10 years. For every year: December-over-December change (Q4-over-Q4 for quarterly series; year-to-date through the latest month for the current year), the 12-month change exactly as published by CBS, and the change of the annual average. Chain-linked across base changes. Summary: cumulative and average annual change, highest and lowest year. For the headline CPI (120010) each year is also checked against the Bank of Israel 1%-3% target range. Works for any index, e.g. 40010 home prices or 200010 residential building inputs.",
+      inputSchema: {
+        code: code.default(CPI_CODE),
+        start_year: z.number().int().min(1951).max(2100).optional().describe("First year (default: 9 years before end_year)"),
+        end_year: z.number().int().min(1951).max(2100).optional().describe("Last year (default: the current year, shown year-to-date)"),
+      },
+    },
+    safe(({ code, start_year, end_year }: { code: number; start_year?: number; end_year?: number }) =>
+      cbs.getAnnualChanges(code, start_year, end_year),
+    ),
+  );
+
+  server.registerTool(
     "calculate_linked_amount",
     {
       title: "Index-linkage calculator (הצמדה למדד)",
@@ -178,6 +195,17 @@ export function createServer(options: CbsClientOptions | CbsClient = {}): McpSer
       mimeType: "application/json",
     },
     async (uri) => resource(uri, await cbs.getCpiSummary()),
+  );
+
+  server.registerResource(
+    "cpi-annual",
+    "cbs://cpi/annual",
+    {
+      title: "Annual CPI inflation, last 10 years",
+      description: "Israel's December-over-December CPI inflation for the last 10 years (current year to date) against the Bank of Israel 1%-3% target.",
+      mimeType: "application/json",
+    },
+    async (uri) => resource(uri, await cbs.getAnnualChanges(CPI_CODE)),
   );
 
   server.registerResource(

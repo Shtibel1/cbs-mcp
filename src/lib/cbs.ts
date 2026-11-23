@@ -1,7 +1,8 @@
+import { annualChanges, BOI_TARGET_BAND, type AnnualChangeRow, type AnnualChangesSummary } from "./annual.js";
 import { TtlCache } from "./cache.js";
 import { buildCatalog, searchCatalog, type Catalog, type CatalogChapter, type RawTree, type SearchHit } from "./catalog.js";
 import { CPI_CODE, CPI_CORE_CODES, CPI_GROUP_CODES, CPI_SUMMARY_CODES } from "./featured.js";
-import { baseChanges, link, linkAmount, rebaseToLatest, round, type BaseChange, type IndexPoint } from "./linkage.js";
+import { baseChanges, continuousSeries, link, linkAmount, linkInSeries, round, type BaseChange, type IndexPoint } from "./linkage.js";
 import {
   apiPeriod,
   calculatorDate,
@@ -149,6 +150,8 @@ export interface HistoryResult {
   min: { period: string; value: number } | null;
   max: { period: string; value: number } | null;
   base_changes: BaseChange[];
+  /** Rescalings without a base change that were repaired (e.g. the CPI's division by 100 in January 1985); omitted when none. */
+  scale_breaks?: { period: string; factor: number }[];
   observations: (IndexPoint & { rebased_value: number })[];
   truncated: boolean;
   source: string;
@@ -210,6 +213,23 @@ export interface LinkedAmountResult {
   no_decrease: boolean;
   floor_applied: boolean;
   computed_by: string;
+  source: string;
+}
+
+export interface AnnualChangesResult {
+  code: number;
+  name: string;
+  name_he: string | null;
+  frequency: "monthly" | "quarterly";
+  start_year: number;
+  end_year: number;
+  /** What change_pct measures. */
+  measure: string;
+  years: AnnualChangeRow[];
+  missing_years: number[];
+  summary: AnnualChangesSummary;
+  /** Bank of Israel inflation target range; only for the headline CPI. */
+  target_band?: { low: number; high: number; since_year: number; note: string };
   source: string;
 }
 
@@ -458,14 +478,14 @@ export class CbsClient {
     const pts = series.points;
     const first = pts[0];
     const last = pts[pts.length - 1];
-    const { base, values } = rebaseToLatest(pts);
+    const { base, values, scale_breaks } = continuousSeries(pts);
     let min = 0;
     let max = 0;
     values.forEach((v, i) => {
       if (v < values[min]) min = i;
       if (v > values[max]) max = i;
     });
-    const ratio = link(first, last).ratio;
+    const ratio = values[values.length - 1] / values[0];
     const spanMonths = series.frequency === "monthly" ? monthsBetween(first as YearMonth, last as YearMonth) : (pts.length - 1) * 3;
     const observations = pts.map((p, i) => ({ ...stripPrev(p), rebased_value: round(values[i], 4) }));
     const truncated = observations.length > HISTORY_MAX_POINTS;
@@ -484,6 +504,7 @@ export class CbsClient {
       min: { period: pts[min].period, value: round(values[min], 4) },
       max: { period: pts[max].period, value: round(values[max], 4) },
       base_changes: baseChanges(pts),
+      ...(scale_breaks.length ? { scale_breaks } : {}),
       observations: truncated ? observations.slice(-HISTORY_MAX_POINTS) : observations,
       truncated,
       source: SOURCE,
@@ -521,7 +542,7 @@ export class CbsClient {
         missing.push({ code, reason: `no observation for ${formatMonth(to)} yet (latest ${b.period})` });
         continue;
       }
-      const ratio = link(a, b).ratio;
+      const ratio = linkInSeries(s.points, a, b).ratio;
       const span = monthsBetween(a as YearMonth, b as YearMonth);
       ranked.push({
         code,
@@ -580,6 +601,52 @@ export class CbsClient {
     };
   }
 
+  /* ---------------------------- annual changes --------------------------- */
+
+  /**
+   * Year-by-year change of an index: December-over-December (Q4-over-Q4 for
+   * quarterly series), annual-average change and year-to-date for the current
+   * year, chain-linked across base changes. For the headline CPI each year is
+   * also checked against the Bank of Israel 1-3% target range.
+   */
+  async getAnnualChanges(code: number, startYear?: number, endYear?: number): Promise<AnnualChangesResult> {
+    const today = this.today();
+    const end = endYear ?? today.year;
+    const start = startYear ?? end - 9;
+    for (const [what, y] of [["start_year", start], ["end_year", end]] as const) {
+      if (!Number.isInteger(y) || y < 1951 || y > today.year) throw new Error(`${what} must be a year between 1951 and ${today.year}`);
+    }
+    if (start > end) throw new Error("start_year must not be after end_year");
+    // The year before start_year is needed as the base of the first year.
+    const [series] = await this.getSeries([code], {
+      start: { year: start - 1, month: 1 },
+      end: { year: end, month: 12 },
+      coefficients: true,
+    });
+    if (!series) throw new Error(`No data for index code ${code} between ${start - 1} and ${end}. Use search_indices to find a valid code.`);
+    const isCpi = code === CPI_CODE;
+    const table = annualChanges(series.points, series.frequency, start, end, isCpi ? BOI_TARGET_BAND : undefined);
+    const yearEnd = series.frequency === "monthly" ? "December" : "Q4";
+    const result: AnnualChangesResult = {
+      code,
+      name: await this.displayName(series),
+      name_he: await this.nameHe(code),
+      frequency: series.frequency,
+      start_year: start,
+      end_year: end,
+      measure: `${yearEnd} over previous ${yearEnd} (year-to-date through the latest period for an incomplete year), chain-linked across base changes`,
+      ...table,
+      source: SOURCE,
+    };
+    if (isCpi) {
+      result.target_band = {
+        ...BOI_TARGET_BAND,
+        note: "Bank of Israel target: annual CPI inflation of 1%-3% (since 2003). within_target is judged on the published 12-month rate of each complete year (change_pct when CBS published none).",
+      };
+    }
+    return result;
+  }
+
   /* ------------------------------ calculator ----------------------------- */
 
   /**
@@ -623,7 +690,7 @@ export class CbsClient {
     const latest = series.points[series.points.length - 1].period;
     if (!a) throw new Error(`Index ${code} has no published value for ${formatMonth(from)} (latest available: ${latest})`);
     if (!b) throw new Error(`Index ${code} has no published value for ${formatMonth(to!)} yet (latest available: ${latest})`);
-    const l = link(a, b);
+    const l = linkInSeries(series.points, a, b);
     const { result, floor_applied } = linkAmount(input.amount, l.ratio, noDecrease);
     return {
       amount: input.amount,

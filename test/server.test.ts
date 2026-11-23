@@ -21,6 +21,7 @@ describe("MCP server", () => {
     expect(tools.map((t) => t.name).sort()).toEqual([
       "calculate_linked_amount",
       "compare_indices",
+      "get_annual_changes",
       "get_cpi_summary",
       "get_index_history",
       "get_latest_index",
@@ -94,7 +95,7 @@ describe("MCP server", () => {
     const client = await connect();
     const { resources } = await client.listResources();
     const uris = resources.map((r) => r.uri);
-    expect(uris).toEqual(expect.arrayContaining(["cbs://chapters", "cbs://featured", "cbs://cpi/latest", "cbs://index/120010"]));
+    expect(uris).toEqual(expect.arrayContaining(["cbs://chapters", "cbs://featured", "cbs://cpi/latest", "cbs://cpi/annual", "cbs://index/120010"]));
     const { resourceTemplates } = await client.listResourceTemplates();
     expect(resourceTemplates.map((t) => t.uriTemplate)).toContain("cbs://index/{code}");
 
@@ -104,6 +105,10 @@ describe("MCP server", () => {
     expect(JSON.parse((idx.contents[0] as { text: string }).text).latest.value).toBe(105.2);
     const cpi = await client.readResource({ uri: "cbs://cpi/latest" });
     expect(JSON.parse((cpi.contents[0] as { text: string }).text).period).toBe("2026-10");
+    const annual = await client.readResource({ uri: "cbs://cpi/annual" });
+    const table = JSON.parse((annual.contents[0] as { text: string }).text);
+    expect(table.years.map((y: { year: number }) => y.year)).toEqual([2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026]);
+    expect(table.target_band).toMatchObject({ low: 1, high: 3 });
   });
 
   it("featured resource works offline and completes index codes", async () => {
@@ -111,5 +116,17 @@ describe("MCP server", () => {
     await expect(client.readResource({ uri: "cbs://featured" })).resolves.toBeTruthy();
     const res = await client.complete({ ref: { type: "ref/resource", uri: "cbs://index/{code}" }, argument: { name: "code", value: "2000" } });
     expect(res.completion.values).toEqual(["200010"]);
+  });
+
+  it("get_annual_changes returns structured yearly rows and validates years", async () => {
+    const client = await connect();
+    const res = await client.callTool({ name: "get_annual_changes", arguments: { code: 40010, start_year: 2020, end_year: 2025 } });
+    expect(res.isError).toBeFalsy();
+    const out = res.structuredContent as { years: { year: number; change_pct: number }[]; summary: { highest: { year: number } } };
+    expect(out.years).toHaveLength(6);
+    expect(out.summary.highest.year).toBe(2022);
+    const bad = await client.callTool({ name: "get_annual_changes", arguments: { start_year: 2026, end_year: 2020 } });
+    expect(bad.isError).toBe(true);
+    expect(text(bad)).toMatch(/start_year must not be after end_year/);
   });
 });

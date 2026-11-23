@@ -144,3 +144,64 @@ export function linkAmount(amount: number, ratio: number, noDecrease = false): {
   if (noDecrease && ratio < 1) return { result: amount, floor_applied: true };
   return { result: linked, floor_applied: false };
 }
+
+/** True when `b` is the period right after `a` (next month or next quarter). */
+function consecutive(a: IndexPoint, b: IndexPoint): boolean {
+  if (a.month !== undefined && b.month !== undefined) return b.year * 12 + b.month - (a.year * 12 + a.month) === 1;
+  if (a.quarter !== undefined && b.quarter !== undefined) return b.year * 4 + b.quarter - (a.year * 4 + a.quarter) === 1;
+  return false;
+}
+
+/**
+ * Like rebaseToLatest, but also repairs scale breaks that carry no base
+ * change. CBS divided the CPI by 100 in January 1985 (8,672.6 -> 113.2 while
+ * the base stayed "Average 1980"), and the older chaining coefficients are
+ * expressed on the new scale. A break is detected where the step between two
+ * consecutive observations contradicts the published period-over-period change
+ * by more than a factor of 1.5 (real monthly changes never come close once
+ * compared with the published rate); every earlier value is then rescaled so
+ * the step matches the published change, using the nearest power of ten when
+ * the estimate is within 2% of one. Returns the scale factors applied.
+ */
+export function continuousSeries(points: IndexPoint[]): {
+  base: string;
+  values: number[];
+  scale_breaks: { period: string; factor: number }[];
+} {
+  const { base, values } = rebaseToLatest(points);
+  const breaks: { period: string; factor: number }[] = [];
+  for (let i = points.length - 1; i > 0; i--) {
+    const pct = points[i].percent_change;
+    if (pct === null || pct <= -100 || !consecutive(points[i - 1], points[i])) continue;
+    const expectedPrev = values[i] / (1 + pct / 100);
+    let factor = expectedPrev / values[i - 1];
+    if (factor < 1.5 && factor > 1 / 1.5) continue;
+    // Rescalings are by powers of ten; snap to one when the estimate (limited by the
+    // one-decimal published change) is within 2%, so the rounding error does not leak in.
+    const power = 10 ** Math.round(Math.log10(factor));
+    if (Math.abs(factor / power - 1) < 0.02) factor = power;
+    for (let j = 0; j < i; j++) values[j] *= factor;
+    breaks.push({ period: points[i].period, factor: round(factor, 6) });
+  }
+  return { base, values, scale_breaks: breaks.reverse() };
+}
+
+/**
+ * Link two observations of the same ascending series. Same as link(), except
+ * that a scale break between them (see continuousSeries) is taken into account.
+ */
+export function linkInSeries(points: IndexPoint[], from: IndexPoint, to: IndexPoint): LinkResult {
+  const plain = link(from, to);
+  let series: ReturnType<typeof continuousSeries>;
+  try {
+    series = continuousSeries(points);
+  } catch {
+    return plain;
+  }
+  if (series.scale_breaks.length === 0) return plain;
+  const i = points.indexOf(from);
+  const j = points.indexOf(to);
+  if (i < 0 || j < 0) return plain;
+  const ratio = series.values[j] / series.values[i];
+  return { ...plain, ratio, chaining_coefficient: ratio / (to.value / from.value) };
+}

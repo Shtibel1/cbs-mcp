@@ -30,5 +30,13 @@ export const SCENARIOS = {
     { name: "building inputs by dates", run: (c) => c.calculateLinkedAmount({ amount: 1_000_000, code: 200010, from_date: "2023-06-01", to_date: "2026-11-01" }) },
     { name: "no_decrease floor", run: (c) => c.calculateLinkedAmount({ amount: 5000, from_month: "2026-08", to_month: "2026-10", no_decrease: true }) },
     { name: "link to latest month", run: (c) => c.calculateLinkedAmount({ amount: 5000, from_month: "2024-12" }) },
+    { name: "annual CPI, last 10 years (default)", run: (c) => c.getAnnualChanges(120010) },
+    { name: "annual CPI 2000-2006 (old bases)", run: (c) => c.getAnnualChanges(120010, 2000, 2006) },
+    { name: "annual home prices 2020-2025", run: (c) => c.getAnnualChanges(40010, 2020, 2025) },
+    { name: "annual quarterly services index", run: (c) => c.getAnnualChanges(194160, 2023, 2026) },
+    { name: "annual CPI 1983-1987 (1985 rescale)", run: (c) => c.getAnnualChanges(120010, 1983, 1987) },
+    { name: "CPI history across the 1985 rescale", run: (c) => c.getHistory(120010, "1984-06", "1986-06"), summarize: (o) => ({ ...o, observations: o.observations.slice(5, 9) }) },
+    { name: "link by months across the 1985 rescale", run: (c) => c.calculateLinkedAmount({ amount: 100, from_month: "1984-12", to_month: "1985-12" }) },
+    { name: "annual unknown code", expectError: true, run: (c) => c.getAnnualChanges(999999, 2024, 2025) },
   ],
 };
