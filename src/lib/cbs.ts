@@ -2,6 +2,7 @@ import { annualChanges, BOI_TARGET_BAND, type AnnualChangeRow, type AnnualChange
 import { TtlCache } from "./cache.js";
 import { buildCatalog, searchCatalog, type Catalog, type CatalogChapter, type RawTree, type SearchHit } from "./catalog.js";
 import { CPI_CODE, CPI_CORE_CODES, CPI_GROUP_CODES, CPI_SUMMARY_CODES } from "./featured.js";
+import { buildSchedule, MAX_SCHEDULE_PAYMENTS, paymentDates, type SchedulePayment, type ScheduleTotals } from "./schedule.js";
 import { baseChanges, continuousSeries, link, linkAmount, linkInSeries, round, type BaseChange, type IndexPoint } from "./linkage.js";
 import {
   apiPeriod,
@@ -9,6 +10,8 @@ import {
   formatDate,
   formatMonth,
   israelToday,
+  knownIndexMonth,
+  monthIndex,
   monthsBetween,
   parseDate,
   parseMonth,
@@ -230,6 +233,25 @@ export interface AnnualChangesResult {
   summary: AnnualChangesSummary;
   /** Bank of Israel inflation target range; only for the headline CPI. */
   target_band?: { low: number; high: number; since_year: number; note: string };
+  source: string;
+}
+
+export interface LinkedScheduleResult {
+  code: number;
+  name: string;
+  name_he: string | null;
+  amount: number;
+  /** The base index: the given base_month, or the index known on base_date. */
+  base: { period: string; value: number; base: string; date?: string };
+  interval_months: number;
+  no_decrease: boolean;
+  /** Latest published index month; payments known after it are estimated with it. */
+  latest_published: { period: string; value: number; published_on: string };
+  payments: SchedulePayment[];
+  totals: ScheduleTotals;
+  known_totals: ScheduleTotals;
+  estimated_totals: ScheduleTotals;
+  index_rule: string;
   source: string;
 }
 
@@ -767,5 +789,75 @@ export class CbsClient {
       source: SOURCE,
     };
   }
-}
 
+  /* --------------------------- payment schedules -------------------------- */
+
+  /**
+   * Linked-payment schedule (לוח תשלומים צמוד): `payments` payments of `amount`
+   * every `interval_months` from `start_date`, each linked from the base index
+   * (base_month, or the index known on base_date) to the index known on its
+   * payment date. Payments whose index is not published yet are estimated with
+   * the latest index. One API request.
+   */
+  async calculateLinkedSchedule(input: {
+    amount: number;
+    code?: number;
+    base_month?: string;
+    base_date?: string;
+    start_date: string;
+    payments: number;
+    interval_months?: number;
+    no_decrease?: boolean;
+  }): Promise<LinkedScheduleResult> {
+    const code = input.code ?? CPI_CODE;
+    const interval = input.interval_months ?? 1;
+    const noDecrease = Boolean(input.no_decrease);
+    if (!Number.isFinite(input.amount)) throw new Error("amount must be a finite number");
+    if (!Number.isInteger(input.payments) || input.payments < 1 || input.payments > MAX_SCHEDULE_PAYMENTS) {
+      throw new Error(`payments must be a whole number between 1 and ${MAX_SCHEDULE_PAYMENTS}`);
+    }
+    if (!Number.isInteger(interval) || interval < 1 || interval > 12) throw new Error("interval_months must be a whole number between 1 and 12");
+    if ((input.base_month === undefined) === (input.base_date === undefined)) {
+      throw new Error("Pass either base_month (YYYY-MM, the base index month) or base_date (YYYY-MM-DD, e.g. the contract date: the index known on it is the base), not both");
+    }
+    const baseDate = input.base_date !== undefined ? parseDate(input.base_date, "base_date") : undefined;
+    const base = baseDate ? knownIndexMonth(baseDate) : parseMonth(input.base_month!, "base_month");
+    const start = parseDate(input.start_date, "start_date");
+    const dates = paymentDates(start, input.payments, interval);
+    const firstKnown = knownIndexMonth(dates[0]);
+    const from = monthIndex(firstKnown) < monthIndex(base) ? firstKnown : base;
+    if (monthIndex(base) >= monthIndex(this.today())) {
+      throw new Error(`The base index month ${formatMonth(base)} is not published yet (the index for a month is published on the 15th of the next month; it cannot be in the future)`);
+    }
+
+    const [series] = await this.getSeries([code], { start: from, coefficients: true });
+    if (!series) throw new Error(`No data for index code ${code} since ${formatMonth(from)}. Use search_indices to find a valid code.`);
+    if (series.frequency !== "monthly") {
+      throw new Error(`Index ${code} is published quarterly; linked schedules need a monthly index (e.g. 120010 CPI or 200010 residential building inputs)`);
+    }
+    const latest = series.points[series.points.length - 1];
+    if (!series.points.some((p) => p.period === formatMonth(base))) {
+      throw new Error(`Index ${code} has no published value for the base month ${formatMonth(base)} (latest available: ${latest.period})`);
+    }
+    const table = buildSchedule(series.points, base, dates, input.amount, noDecrease);
+    const basePoint = series.points.find((p) => p.period === formatMonth(base))!;
+    return {
+      code,
+      name: await this.displayName(series),
+      name_he: await this.nameHe(code),
+      amount: input.amount,
+      base: { period: basePoint.period, value: basePoint.value, base: basePoint.base, ...(baseDate ? { date: formatDate(baseDate) } : {}) },
+      interval_months: interval,
+      no_decrease: noDecrease,
+      latest_published: {
+        period: latest.period,
+        value: latest.value,
+        published_on: publicationDate({ year: latest.year, month: latest.month ?? 1 }),
+      },
+      ...table,
+      index_rule:
+        "Each payment is linked to the index known on its payment date (המדד הידוע: month M is known from the 16th of M+1), chain-linked across base changes. Payments whose index is not published yet are estimated with the latest published index.",
+      source: SOURCE,
+    };
+  }
+}

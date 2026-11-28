@@ -90,5 +90,21 @@
   "/index/data/price?coef=true&download=false&endPeriod=12-2025&format=json&id=999999&lang=en&PageSize=1000&startPeriod=01-2023": {
     "file": "data-price-3ca35d2909.json",
     "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=120010&lang=en&PageSize=1000&startPeriod=04-2025": {
+    "file": "data-price-03cc3640fd.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=120010&lang=en&PageSize=1000&startPeriod=11-2019": {
+    "file": "data-price-c6e44dc435.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=200010&lang=en&PageSize=1000&startPeriod=12-2025": {
+    "file": "data-price-239a3bd9ea.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=999999&lang=en&PageSize=1000&startPeriod=01-2025": {
+    "file": "data-price-4e1e03ee31.json",
+    "status": 200
   }
 }

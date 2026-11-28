@@ -20,6 +20,7 @@ describe("MCP server", () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       "calculate_linked_amount",
+      "calculate_linked_schedule",
       "compare_indices",
       "get_annual_changes",
       "get_cpi_summary",
@@ -55,6 +56,23 @@ describe("MCP server", () => {
     const client = await connect();
     const res = await client.callTool({ name: "calculate_linked_amount", arguments: { amount: 100, from_month: "2019-11", to_month: "2025-11" } });
     expect(res.structuredContent).toMatchObject({ linked_amount: 117.25, method: "index_months" });
+  });
+
+  it("calculate_linked_schedule returns payments and totals through MCP", async () => {
+    const client = await connect();
+    const res = await client.callTool({
+      name: "calculate_linked_schedule",
+      arguments: { amount: 6000, base_date: "2025-06-10", start_date: "2025-07-01", payments: 24 },
+    });
+    expect(res.isError).toBeFalsy();
+    const out = res.structuredContent as { payments: { status: string }[]; totals: { linked: number }; base: { period: string } };
+    expect(out.base.period).toBe("2025-04");
+    expect(out.payments).toHaveLength(24);
+    expect(out.payments.filter((p) => p.status === "estimated")).toHaveLength(6);
+    expect(out.totals.linked).toBe(145868.09);
+    const bad = await client.callTool({ name: "calculate_linked_schedule", arguments: { amount: 1, start_date: "2026-01-01", payments: 2 } });
+    expect(bad.isError).toBe(true);
+    expect(text(bad)).toMatch(/base_month .* or base_date/);
   });
 
   it("compare_indices and get_cpi_summary return structured data", async () => {

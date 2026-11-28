@@ -164,6 +164,37 @@ export function createServer(options: CbsClientOptions | CbsClient = {}): McpSer
     ),
   );
 
+  server.registerTool(
+    "calculate_linked_schedule",
+    {
+      title: "Linked payment schedule (לוח תשלומים צמוד מדד)",
+      description:
+        "Build an index-linked payment schedule: `payments` payments of `amount` every `interval_months` from `start_date` — monthly rent, quarterly instalments to a contractor linked to the residential building inputs index (200010), alimony, a linked loan — each adjusted from one base index to the index known on its payment date (המדד הידוע: month M is known from the 16th of M+1), chain-linked across CBS base changes. The base is either base_month (the base index month written in the contract) or base_date (e.g. the signing date: the index known on it). Returns every payment with its index month and value, factor, linked amount and linkage differential (הפרשי הצמדה), plus totals; payments whose index is not published yet are marked estimated and use the latest published index. no_decrease applies a contract-style floor at the base amount. One API request.",
+      inputSchema: {
+        amount: z.number().finite().describe("Base amount of each payment, e.g. 6000 (monthly rent)"),
+        code: code.default(CPI_CODE).optional(),
+        base_month: month("Base index month, YYYY-MM (use this or base_date)").optional(),
+        base_date: isoDate("Base date, YYYY-MM-DD, e.g. the contract signing date; the index known on it is the base (use this or base_month)").optional(),
+        start_date: isoDate("Date of the first payment, YYYY-MM-DD"),
+        payments: z.number().int().min(1).max(360).describe("Number of payments"),
+        interval_months: z.number().int().min(1).max(12).optional().describe("Months between payments: 1 monthly (default), 3 quarterly, 12 yearly"),
+        no_decrease: z.boolean().optional().describe("Never pay less than the base amount (index floor). Default false"),
+      },
+    },
+    safe(
+      (args: {
+        amount: number;
+        code?: number;
+        base_month?: string;
+        base_date?: string;
+        start_date: string;
+        payments: number;
+        interval_months?: number;
+        no_decrease?: boolean;
+      }) => cbs.calculateLinkedSchedule(args),
+    ),
+  );
+
   server.registerResource(
     "chapters",
     "cbs://chapters",

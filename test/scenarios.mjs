@@ -38,5 +38,9 @@ export const SCENARIOS = {
     { name: "CPI history across the 1985 rescale", run: (c) => c.getHistory(120010, "1984-06", "1986-06"), summarize: (o) => ({ ...o, observations: o.observations.slice(5, 9) }) },
     { name: "link by months across the 1985 rescale", run: (c) => c.calculateLinkedAmount({ amount: 100, from_month: "1984-12", to_month: "1985-12" }) },
     { name: "annual unknown code", expectError: true, run: (c) => c.getAnnualChanges(999999, 2024, 2025) },
+    { name: "rent schedule: 24 monthly payments from a 2025-06-10 contract", run: (c) => c.calculateLinkedSchedule({ amount: 6000, base_date: "2025-06-10", start_date: "2025-07-01", payments: 24 }), summarize: (o) => ({ base: o.base, latest: o.latest_published, first: o.payments.slice(0, 2), last: o.payments.slice(-2), totals: o.totals, known: o.known_totals, estimated: o.estimated_totals }) },
+    { name: "quarterly schedule from 2020-01-01 (official-calculator cross-check)", run: (c) => c.calculateLinkedSchedule({ amount: 100, base_date: "2020-01-01", start_date: "2020-04-01", payments: 25, interval_months: 3 }), summarize: (o) => ({ base: o.base, p25: o.payments[24], totals: o.totals }) },
+    { name: "building-inputs instalments with floor", run: (c) => c.calculateLinkedSchedule({ amount: 250000, code: 200010, base_month: "2025-12", start_date: "2026-01-31", payments: 6, interval_months: 2, no_decrease: true }), summarize: (o) => ({ base: o.base, payments: o.payments.map((p) => `${p.date} ${p.index_month} ${p.status} ${p.linked_amount} floor=${p.floor_applied}`), totals: o.totals }) },
+    { name: "schedule unknown code", expectError: true, run: (c) => c.calculateLinkedSchedule({ amount: 100, code: 999999, base_month: "2025-01", start_date: "2025-03-01", payments: 3 }) },
   ],
 };

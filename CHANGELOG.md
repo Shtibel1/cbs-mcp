@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-11-28
+
+### Added
+
+- `calculate_linked_schedule` tool (לוח תשלומים צמוד מדד): a schedule of `payments` payments of `amount` every `interval_months` (1–12) from `start_date`, each linked from one base index — `base_month`, or the index known on `base_date` (e.g. the contract signing date) — to the index known on its payment date, chain-linked across base changes and the 1985 rescale. Every payment lists its index month and value, factor, linked amount and linkage differential; totals are given for the whole schedule, for payments whose index is already published and for future payments, which are marked `estimated` and use the latest published index. `no_decrease` floors each payment at the base amount. One API request for up to 360 payments.
+- Month-end-safe payment dates: 31 January + 1 month is 28/29 February and every date is counted from the start, so a schedule never drifts off the 31st.
+- `buildSchedule`, `paymentDates`, `addMonthsToDate` and the `LinkedScheduleResult` type exported for library use.
+- 12 new tests (106 total) with responses recorded from the live API on 2026-11-28; schedule results match the official CBS calculator (e.g. 250,000 ₪ on the building inputs index, 2026-01-31 → 2026-11-28: 257,905.14 ₪).
+
 ## [0.2.0] - 2026-11-23
 
 ### Added
@@ -27,5 +36,6 @@ All notable changes to this project are documented here. The format follows [Kee
 - Retries with backoff for the API's intermittent dropped connections; calculator validation errors are not retried.
 - 75 vitest tests replaying responses recorded from the live API (`npm run record-fixtures`), CI on Node 20/22/24 and a Docker smoke test.
 
+[0.3.0]: https://github.com/Shtibel1/cbs-mcp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Shtibel1/cbs-mcp/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Shtibel1/cbs-mcp/releases/tag/v0.1.0

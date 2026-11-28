@@ -24,6 +24,7 @@ export type {
   IndexSeries,
   LatestIndexResult,
   LinkedAmountResult,
+  LinkedScheduleResult,
   SeriesQuery,
 } from "./lib/cbs.js";
 export { buildCatalog, normalizeText, searchCatalog } from "./lib/catalog.js";
@@ -34,6 +35,8 @@ export { calculatorDate, israelToday, knownIndexMonth, parseDate, parseMonth, pu
 export { CPI_CODE, CPI_CORE_CODES, CPI_GROUP_CODES, CPI_SUMMARY_CODES, FEATURED_INDICES } from "./lib/featured.js";
 export { annualChanges, BOI_TARGET_BAND } from "./lib/annual.js";
 export type { AnnualChangeRow, AnnualChangesSummary, AnnualChangesTable } from "./lib/annual.js";
+export { addMonthsToDate, buildSchedule, MAX_SCHEDULE_PAYMENTS, paymentDates } from "./lib/schedule.js";
+export type { SchedulePayment, ScheduleTable, ScheduleTotals } from "./lib/schedule.js";
 export { TtlCache } from "./lib/cache.js";
 export { createServer } from "./server.js";
 export { startHttpServer, parseAllowedOrigins } from "./http.js";
