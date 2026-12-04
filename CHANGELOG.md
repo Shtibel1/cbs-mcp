@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-04
+
+### Added
+
+- `calculate_real_change` tool (שינוי ריאלי): did an amount keep up with inflation? Takes 2–120 `{month, amount, label?}` values in any order — a salary over the years, rent paid, the price of a product or a flat — and returns each value in prices of one reference month (`in_prices_of`, default the latest published index), the nominal change, inflation and real change between consecutive values and since the first, compound annual nominal/inflation/real rates for spans of 12 months or more, `kept_up_with_inflation`, the amount that would merely have kept up (`inflation_matching_amount`, the first amount linked) and the `gap`, plus the highest and lowest real values. Uses the actual index of each month (מדד בגין), chain-linked across base changes and the 1985 rescale; works with any monthly index (CPI by default). One API request.
+- `realValues`, `MAX_REAL_VALUES` and the `RealChangeResult` / `RealValuesTable` types exported for library use.
+- 11 new tests (117 total) with responses recorded from the live API on 2026-12-04, including a cross-check against the compounded published monthly changes (June 1984 → June 1986: +658.76%).
+
 ## [0.3.0] - 2026-11-28
 
 ### Added
@@ -36,6 +44,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Retries with backoff for the API's intermittent dropped connections; calculator validation errors are not retried.
 - 75 vitest tests replaying responses recorded from the live API (`npm run record-fixtures`), CI on Node 20/22/24 and a Docker smoke test.
 
+[0.4.0]: https://github.com/Shtibel1/cbs-mcp/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Shtibel1/cbs-mcp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Shtibel1/cbs-mcp/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Shtibel1/cbs-mcp/releases/tag/v0.1.0

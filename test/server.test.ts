@@ -21,6 +21,7 @@ describe("MCP server", () => {
     expect(tools.map((t) => t.name).sort()).toEqual([
       "calculate_linked_amount",
       "calculate_linked_schedule",
+      "calculate_real_change",
       "compare_indices",
       "get_annual_changes",
       "get_cpi_summary",
@@ -50,6 +51,18 @@ describe("MCP server", () => {
     const client = await connect();
     const res = await client.callTool({ name: "get_index_history", arguments: { start_month: "2023-01", end_month: "2026-10" } });
     expect((res.structuredContent as { base_changes: unknown[] }).base_changes).toHaveLength(1);
+  });
+
+  it("calculate_real_change works through MCP and validates its schema", async () => {
+    const client = await connect();
+    const res = await client.callTool({
+      name: "calculate_real_change",
+      arguments: { values: [{ month: "2015-01", amount: 10000 }, { month: "2026-10", amount: 18000 }] },
+    });
+    expect(res.isError).toBeFalsy();
+    expect(res.structuredContent).toMatchObject({ code: 120010, summary: { inflation_pct: 20.84, real_change_pct: 48.95, kept_up_with_inflation: true } });
+    const bad = await client.callTool({ name: "calculate_real_change", arguments: { values: [{ month: "2015-01", amount: -5 }, { month: "2026-10", amount: 1 }] } });
+    expect(bad.isError).toBe(true);
   });
 
   it("calculate_linked_amount works through MCP", async () => {

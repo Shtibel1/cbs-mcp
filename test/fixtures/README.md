@@ -1,6 +1,6 @@
 # Fixtures
 
-Every `*.json` file here is a real response from `https://api.cbs.gov.il/index`, recorded on **2026-11-22** (Asia/Jerusalem; the payment-schedule series on 2026-11-28, when the latest CPI was still October 2026) by `npm run record-fixtures` (`scripts/record-fixtures.mjs`). `manifest.json` maps each request (path + sorted query string) to its file, and `test/helpers.ts` replays them so the tests never touch the network.
+Every `*.json` file here is a real response from `https://api.cbs.gov.il/index`, recorded on **2026-11-22** (Asia/Jerusalem; the payment-schedule series on 2026-11-28 and the real-change series on 2026-12-04, when the latest CPI was still October 2026) by `npm run record-fixtures` (`scripts/record-fixtures.mjs`). `manifest.json` maps each request (path + sorted query string) to its file, and `test/helpers.ts` replays them so the tests never touch the network.
 
 The requests are exactly the ones made by the scenarios in `test/scenarios.mjs`. To refresh: `npm run record-fixtures`, then update the expected numbers in the tests (the CBS publishes a new CPI on the 15th of every month).
 

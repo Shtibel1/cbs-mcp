@@ -195,6 +195,31 @@ export function createServer(options: CbsClientOptions | CbsClient = {}): McpSer
     ),
   );
 
+  server.registerTool(
+    "calculate_real_change",
+    {
+      title: "Real vs nominal change (שינוי ריאלי)",
+      description:
+        "Did an amount keep up with inflation? Give amounts observed in different months — a salary over the years, rent paid, the price of a product, a flat's purchase and sale price — and get each one in prices of one reference month (default: the latest published CPI), the nominal change, inflation and real change between consecutive values and since the first, compound annual nominal/inflation/real rates (spans of 12+ months), whether the last value kept up with inflation, the amount it needed to keep up (the first amount linked) and the gap. Uses the actual index of each month (מדד בגין), chain-linked across CBS base changes and the 1985 rescale; data from 1951. Any monthly index works (e.g. 40010 owner-occupied housing or 200010 building inputs instead of the CPI). One API request.",
+      inputSchema: {
+        values: z
+          .array(
+            z.object({
+              month: month("Month of the amount, YYYY-MM"),
+              amount: z.number().positive().finite().describe("Nominal amount in that month, e.g. a gross monthly salary"),
+              label: z.string().max(80).optional().describe("Optional label, e.g. 'first job' or 'contract 2021'"),
+            }),
+          )
+          .min(2)
+          .max(120)
+          .describe("2-120 amounts with their months, in any order (each month once)"),
+        code: code.default(CPI_CODE).optional(),
+        in_prices_of: month("Express real amounts in prices of this month, YYYY-MM. Defaults to the latest published index").optional(),
+      },
+    },
+    safe((args: { values: { month: string; amount: number; label?: string }[]; code?: number; in_prices_of?: string }) => cbs.calculateRealChange(args)),
+  );
+
   server.registerResource(
     "chapters",
     "cbs://chapters",

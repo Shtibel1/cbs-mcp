@@ -34,6 +34,7 @@ Part of a small family of Israeli MCP servers: [boi-mcp](https://github.com/Shti
 | `get_annual_changes` | **Annual inflation by year.** For each year between `start_year` and `end_year` (default: the last 10 years): the December-over-December change (Q4-over-Q4 for quarterly series; year-to-date for the current year), the 12-month rate exactly as CBS published it and the change of the annual average. Summary: cumulative and average annual change, highest and lowest year. For the CPI every year is checked against the Bank of Israel **1%–3% target** (since 2003). Works for any index (home prices, building inputs...) back to 1951. |
 | `calculate_linked_amount` | **הצמדה למדד.** Adjust an `amount` by any monthly index, either by **index months** (`from_month`/`to_month`, the actual index — מדד בגין — computed locally, both directions) or by **dates** (`from_date`/`to_date`, the index *known* on each date — המדד הידוע — via the official CBS calculator). `no_decrease` applies a contract-style index floor. |
 | `calculate_linked_schedule` | **לוח תשלומים צמוד מדד.** A whole schedule of `payments` payments of `amount` every `interval_months` (monthly rent, quarterly or bi-monthly instalments) from `start_date`, each linked from one base index — `base_month`, or the index known on `base_date` such as the signing date — to the index **known on its payment date**, chain-linked across base changes. Per payment: index month and value, factor, linked amount and linkage differential (הפרשי הצמדה); totals for the whole schedule, for payments whose index is already published and for future payments (`estimated`, at the latest index). `no_decrease` floors every payment at the base amount. One API request; cross-checked against the official calculator. |
+| `calculate_real_change` | **שינוי ריאלי — did it keep up with inflation?** Give 2–120 amounts with their months (a salary over the years, rent paid, a product's price, a flat's purchase and sale price) and get each in prices of one reference month (`in_prices_of`, default the latest index), the nominal change, inflation and **real change** between consecutive values and since the first, compound annual nominal/inflation/real rates (spans of 12+ months), `kept_up_with_inflation`, the amount that would merely have kept up (`inflation_matching_amount`) and the `gap`. Actual index of each month (מדד בגין), chain-linked across base changes and the 1985 rescale, from 1951; any monthly index (CPI by default). One API request. |
 
 ### Resources
 
@@ -93,7 +94,7 @@ Then ask your agent things like:
 ```bash
 npx -y github:Shtibel1/cbs-mcp --http --port 3000
 # → cbs-mcp listening on http://127.0.0.1:3000/mcp
-curl http://127.0.0.1:3000/healthz   # {"status":"ok","name":"cbs-mcp","version":"0.3.0"}
+curl http://127.0.0.1:3000/healthz   # {"status":"ok","name":"cbs-mcp","version":"0.4.0"}
 ```
 
 ```json
@@ -148,6 +149,8 @@ Real output from the built server against the live CBS API, run on **2026-11-22*
 | `calculate_linked_amount { 5000, from_month 2026-08, to_month 2026-10, no_decrease }` | CPI fell 0.57% → floor applied, **5,000 ₪** |
 | `calculate_linked_schedule { 6000, base_date 2025-06-10, start_date 2025-07-01, payments 24 }` | Rent signed 10 June 2025 (known index April 2025, 103.1): payment 1 is **5,982.54 ₪** (index fell), Dec 2026 **6,122.21 ₪**; 18 payments known (+1,134.83 ₪ linkage differentials) and 6 estimated at the October 2026 index — **145,868.09 ₪** for 144,000 ₪ nominal *(run 2026-11-28)* |
 | `calculate_linked_schedule { 250,000, code 200010, base_month 2025-12, every 2 months × 6, no_decrease }` | Residential building inputs instalments: last payment (30 Nov 2026, known index 2026-10) **257,905.14 ₪** — identical to the official CBS calculator; **+25,197.63 ₪** in total *(run 2026-11-28)* |
+| `calculate_real_change { 10,000 (2015-01), 13,000 (2019-06), 15,500 (2023-01), 18,000 (2026-10) }` | A salary that rose **+80%** nominally against **+20.84%** CPI inflation: **+48.95% real** (**3.45%/yr** real, 5.13%/yr nominal); 10,000 ₪ in January 2015 is **12,084.34 ₪** in October 2026 prices, so the raise beat inflation by **5,915.66 ₪** *(run 2026-12-04)* |
+| `calculate_real_change { 100 (1984-06), 1,500 (1986-06) }` | Across the 1985 hyperinflation and CPI rescale: inflation **+658.76%** — identical to compounding the 24 published monthly changes — so ×15 nominal was **+97.69%** real *(run 2026-12-04)* |
 | `get_annual_changes { 120010 }` | 2017–2026: 0.4 · 0.8 · 0.6 · −0.7 · 2.8 · **5.3** · 3.0 · 3.2 · 2.6 (%, Dec/Dec) and **+1.54%** in 2026 through October; 3 of 9 years inside the 1–3% target (2 above, 4 below), **+19.36%** cumulative |
 | `get_annual_changes { 120010, 1983 → 1987 }` | 190.7% · **444.9%** · 185.2% · 19.7% · 16.1% — hyperinflation and the 1985 stabilization plan, across the 1985 rescale |
 | `get_annual_changes { 40010, 2020 → 2025 }` | Home prices +4.0% · +13.1% · **+14.7%** · −1.0% · +7.7% · −1.0% |
@@ -186,7 +189,7 @@ The first call loads the bilingual catalog (~1.4 s); later searches are served f
 flowchart LR
   C["MCP client<br/>(Claude Desktop, Cursor, agents)"] -- stdio --> CLI[cli.ts]
   R["Remote agents"] -- "POST /mcp" --> H["http.ts<br/>stateless Streamable HTTP<br/>origin check · /healthz"]
-  CLI --> S["server.ts<br/>9 tools · 5 resources<br/>zod schemas · isError results"]
+  CLI --> S["server.ts<br/>10 tools · 5 resources<br/>zod schemas · isError results"]
   CLI -- "--http" --> H
   H -- "new server per request<br/>shared CbsClient" --> S
   S --> CBS
@@ -224,6 +227,7 @@ src/
   lib/linkage.ts   chain-linking across base changes, rebasing to the latest base, base-change and scale-break detection, index floor
   lib/annual.ts    year-by-year tables: Dec/Dec, annual average, year-to-date, inflation-target check
   lib/schedule.ts  linked payment schedules: payment dates (month-end safe), known index per payment, floor, totals
+  lib/real.ts      real vs nominal change: amounts deflated to a reference month, consecutive/cumulative/annual real rates
   lib/catalog.ts   merges the English and Hebrew catalog trees; bilingual search with aliases and niqqud-insensitive matching
   lib/months.ts    YYYY-MM / MM-YYYY / MM-DD-YYYY formats, known-index rule, publication dates, Israeli "today"
   lib/featured.ts  hand-picked index codes and the CPI summary basket
@@ -236,8 +240,8 @@ scripts/
   record-fixtures.mjs  re-records every fixture from the live API and prints a live check of each tool
 test/
   scenarios.mjs    the live calls whose responses are recorded (shared by the recorder and the tests)
-  fixtures/        real CBS API responses recorded on 2026-11-22, 2026-11-23 and 2026-11-28
-  *.test.ts        106 vitest tests; fetch replays the fixtures, so CI never hits the network
+  fixtures/        real CBS API responses recorded on 2026-11-22, 2026-11-23, 2026-11-28 and 2026-12-04
+  *.test.ts        117 vitest tests; fetch replays the fixtures, so CI never hits the network
 ```
 
 ## Development
@@ -259,6 +263,7 @@ This is an unofficial client. All index data comes from the [Israel Central Bure
 - [ ] Average dwelling prices by district and number of rooms
 - [ ] Quarterly producer-price and services indices in `compare_indices`
 - [ ] Exact publication calendar for the known-index rule when the 15th falls on a weekend or holiday
+- [x] Real vs nominal change: did a salary, rent or price keep up with inflation (v0.4.0)
 - [x] Linked payment schedules with known-index linkage, totals and estimates for future payments (v0.3.0)
 - [x] Year-by-year inflation tables with the BOI target check; 1985 rescale repaired (v0.2.0)
 - [x] Chain-linked history and comparison across base changes (v0.1.0)

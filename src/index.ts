@@ -25,6 +25,7 @@ export type {
   LatestIndexResult,
   LinkedAmountResult,
   LinkedScheduleResult,
+  RealChangeResult,
   SeriesQuery,
 } from "./lib/cbs.js";
 export { buildCatalog, normalizeText, searchCatalog } from "./lib/catalog.js";
@@ -37,6 +38,8 @@ export { annualChanges, BOI_TARGET_BAND } from "./lib/annual.js";
 export type { AnnualChangeRow, AnnualChangesSummary, AnnualChangesTable } from "./lib/annual.js";
 export { addMonthsToDate, buildSchedule, MAX_SCHEDULE_PAYMENTS, paymentDates } from "./lib/schedule.js";
 export type { SchedulePayment, ScheduleTable, ScheduleTotals } from "./lib/schedule.js";
+export { MAX_REAL_VALUES, realValues } from "./lib/real.js";
+export type { RealValueInput, RealValueRow, RealValuesSummary, RealValuesTable } from "./lib/real.js";
 export { TtlCache } from "./lib/cache.js";
 export { createServer } from "./server.js";
 export { startHttpServer, parseAllowedOrigins } from "./http.js";

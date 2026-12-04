@@ -2,6 +2,7 @@ import { annualChanges, BOI_TARGET_BAND, type AnnualChangeRow, type AnnualChange
 import { TtlCache } from "./cache.js";
 import { buildCatalog, searchCatalog, type Catalog, type CatalogChapter, type RawTree, type SearchHit } from "./catalog.js";
 import { CPI_CODE, CPI_CORE_CODES, CPI_GROUP_CODES, CPI_SUMMARY_CODES } from "./featured.js";
+import { MAX_REAL_VALUES, realValues, type RealValueRow, type RealValuesSummary } from "./real.js";
 import { buildSchedule, MAX_SCHEDULE_PAYMENTS, paymentDates, type SchedulePayment, type ScheduleTotals } from "./schedule.js";
 import { baseChanges, continuousSeries, link, linkAmount, linkInSeries, round, type BaseChange, type IndexPoint } from "./linkage.js";
 import {
@@ -252,6 +253,20 @@ export interface LinkedScheduleResult {
   known_totals: ScheduleTotals;
   estimated_totals: ScheduleTotals;
   index_rule: string;
+  source: string;
+}
+
+export interface RealChangeResult {
+  code: number;
+  name: string;
+  name_he: string | null;
+  /** Month whose prices real_amount is expressed in (default: the latest published index). */
+  reference: { month: string; index_value: number; index_base: string };
+  latest_published: { period: string; value: number; published_on: string };
+  rows: RealValueRow[];
+  summary: RealValuesSummary;
+  scale_breaks: { period: string; factor: number }[];
+  method: string;
   source: string;
 }
 
@@ -857,6 +872,58 @@ export class CbsClient {
       ...table,
       index_rule:
         "Each payment is linked to the index known on its payment date (המדד הידוע: month M is known from the 16th of M+1), chain-linked across base changes. Payments whose index is not published yet are estimated with the latest published index.",
+      source: SOURCE,
+    };
+  }
+
+  /* ------------------------------ real change ---------------------------- */
+
+  /**
+   * Real vs nominal change (שינוי ריאלי): deflate amounts observed in different
+   * months (salary, rent, a price) by an index, express them in prices of one
+   * reference month and report whether they kept up with inflation. One API request.
+   */
+  async calculateRealChange(input: {
+    values: { month: string; amount: number; label?: string }[];
+    code?: number;
+    in_prices_of?: string;
+  }): Promise<RealChangeResult> {
+    const code = input.code ?? CPI_CODE;
+    if (!Array.isArray(input.values) || input.values.length < 2 || input.values.length > MAX_REAL_VALUES) {
+      throw new Error(`values must list between 2 and ${MAX_REAL_VALUES} {month, amount} pairs`);
+    }
+    const inputs = input.values.map((v, i) => ({
+      month: parseMonth(v.month, `values[${i}].month`),
+      amount: v.amount,
+      ...(v.label ? { label: v.label } : {}),
+    }));
+    const reference = input.in_prices_of !== undefined ? parseMonth(input.in_prices_of, "in_prices_of") : undefined;
+    const today = this.today();
+    for (const ym of [...inputs.map((v) => v.month), ...(reference ? [reference] : [])]) {
+      if (monthIndex(ym) >= monthIndex(today)) {
+        throw new Error(`${formatMonth(ym)} is not published yet (the index for a month is published on the 15th of the next month)`);
+      }
+    }
+    const from = [...inputs.map((v) => v.month), ...(reference ? [reference] : [])].reduce((a, b) => (monthIndex(b) < monthIndex(a) ? b : a));
+    const [series] = await this.getSeries([code], { start: from, coefficients: true });
+    if (!series) throw new Error(`No data for index code ${code} since ${formatMonth(from)}. Use search_indices to find a valid code.`);
+    if (series.frequency !== "monthly") {
+      throw new Error(`Index ${code} is published quarterly; real-change comparisons need a monthly index (e.g. 120010 CPI)`);
+    }
+    const latest = series.points[series.points.length - 1];
+    const latestMonth = { year: latest.year, month: latest.month ?? 1 };
+    const table = realValues(series.points, inputs, reference ?? latestMonth);
+    return {
+      code,
+      name: await this.displayName(series),
+      name_he: await this.nameHe(code),
+      reference: table.reference,
+      latest_published: { period: latest.period, value: latest.value, published_on: publicationDate(latestMonth) },
+      rows: table.rows,
+      summary: table.summary,
+      scale_breaks: table.scale_breaks,
+      method:
+        "real_amount = amount × index(reference month) / index(month), with the actual index of each month (מדד בגין), chain-linked across base changes. real_change_pct = (1 + nominal change) / (1 + inflation) − 1.",
       source: SOURCE,
     };
   }
