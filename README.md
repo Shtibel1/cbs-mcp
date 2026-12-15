@@ -15,7 +15,7 @@
 
 <p align="center"><a href="#quick-start">Quick start</a> · <a href="#tools">Tools</a> · <a href="#live-example">Live example</a> · <a href="#index-linkage-done-right">Index linkage</a> · <a href="#architecture">Architecture</a> · <a href="#roadmap">Roadmap</a></p>
 
-A [Model Context Protocol](https://modelcontextprotocol.io) server that gives AI agents the official price indices of the **Israel Central Bureau of Statistics** (הלשכה המרכזית לסטטיסטיקה): the CPI (מדד המחירים לצרכן) and its ~350 components, dwelling prices, residential/commercial building inputs (מדד תשומות הבנייה), road construction, agriculture, producer prices and more — about **1,350 indices** with bilingual search, chain-linked history across base changes, multi-index comparison, year-by-year inflation tables, a one-call CPI summary, an **index-linkage calculator** that matches the official CBS calculator to the agora and **linked payment schedules** (rent, contractor instalments) with linkage differentials per payment.
+A [Model Context Protocol](https://modelcontextprotocol.io) server that gives AI agents the official price indices of the **Israel Central Bureau of Statistics** (הלשכה המרכזית לסטטיסטיקה): the CPI (מדד המחירים לצרכן) and its ~350 components, dwelling prices, residential/commercial building inputs (מדד תשומות הבנייה), road construction, agriculture, producer prices and more — about **1,350 indices** with bilingual search, chain-linked history across base changes, multi-index comparison, year-by-year inflation tables, a one-call CPI summary, **dwelling prices by district** (מדד מחירי דירות), an **index-linkage calculator** that matches the official CBS calculator to the agora and **linked payment schedules** (rent, contractor instalments) with linkage differentials per payment.
 
 It talks directly to the CBS's free, public price-index API (published by the [CBS](https://www.cbs.gov.il)) at `api.cbs.gov.il`: no API key, no scraping.
 
@@ -35,6 +35,7 @@ Part of a small family of Israeli MCP servers: [boi-mcp](https://github.com/Shti
 | `calculate_linked_amount` | **הצמדה למדד.** Adjust an `amount` by any monthly index, either by **index months** (`from_month`/`to_month`, the actual index — מדד בגין — computed locally, both directions) or by **dates** (`from_date`/`to_date`, the index *known* on each date — המדד הידוע — via the official CBS calculator). `no_decrease` applies a contract-style index floor. |
 | `calculate_linked_schedule` | **לוח תשלומים צמוד מדד.** A whole schedule of `payments` payments of `amount` every `interval_months` (monthly rent, quarterly or bi-monthly instalments) from `start_date`, each linked from one base index — `base_month`, or the index known on `base_date` such as the signing date — to the index **known on its payment date**, chain-linked across base changes. Per payment: index month and value, factor, linked amount and linkage differential (הפרשי הצמדה); totals for the whole schedule, for payments whose index is already published and for future payments (`estimated`, at the latest index). `no_decrease` floors every payment at the base amount. One API request; cross-checked against the official calculator. |
 | `calculate_real_change` | **שינוי ריאלי — did it keep up with inflation?** Give 2–120 amounts with their months (a salary over the years, rent paid, a product's price, a flat's purchase and sale price) and get each in prices of one reference month (`in_prices_of`, default the latest index), the nominal change, inflation and **real change** between consecutive values and since the first, compound annual nominal/inflation/real rates (spans of 12+ months), `kept_up_with_inflation`, the amount that would merely have kept up (`inflation_matching_amount`) and the `gap`. Actual index of each month (מדד בגין), chain-linked across base changes and the 1985 rescale, from 1951; any monthly index (CPI by default). One API request. |
+| `get_dwelling_prices` | **מדד מחירי דירות — home prices by district.** One period of the dwelling price index in one call: the national index (`40010`), new dwellings (`70000`) and the six districts (Jerusalem, North, Haifa, Center, Tel Aviv, South) with value, change vs the previous period as published and the **12-month change** — which CBS doesn't publish for districts, so it is computed from the index values (matches the press release) — ranked, with `highest_12m` / `lowest_12m`. `since` adds the chain-linked change and annualized rate since an earlier period (Tel Aviv since 2018: +34.38%). Handles the bi-monthly calendar: the value labelled M covers M–M+1 and is published on the 15th of M+3; `provisional` flags the last three values; `next_publication` says when the next one is due. One API request. |
 
 ### Resources
 
@@ -44,6 +45,7 @@ Part of a small family of Israeli MCP servers: [boi-mcp](https://github.com/Shti
 | `cbs://featured` | Hand-picked indices (CPI, core CPI, housing, construction inputs...) and what each is used for — no network |
 | `cbs://cpi/latest` | The latest CPI summary |
 | `cbs://cpi/annual` | Annual CPI inflation for the last 10 years against the BOI target |
+| `cbs://dwellings/latest` | The latest dwelling price index: national, new dwellings and the six districts |
 | `cbs://index/{code}` | Latest value and last 13 observations of any index; the template lists and auto-completes the featured codes |
 
 Every tool returns human-readable JSON text and `structuredContent`. Bad input (unknown code, malformed month, a month that isn't published yet, a future date) produces an MCP `isError` result with a clear message instead of crashing the session.
@@ -94,7 +96,7 @@ Then ask your agent things like:
 ```bash
 npx -y github:Shtibel1/cbs-mcp --http --port 3000
 # → cbs-mcp listening on http://127.0.0.1:3000/mcp
-curl http://127.0.0.1:3000/healthz   # {"status":"ok","name":"cbs-mcp","version":"0.4.0"}
+curl http://127.0.0.1:3000/healthz   # {"status":"ok","name":"cbs-mcp","version":"0.5.0"}
 ```
 
 ```json
@@ -154,6 +156,8 @@ Real output from the built server against the live CBS API, run on **2026-11-22*
 | `get_annual_changes { 120010 }` | 2017–2026: 0.4 · 0.8 · 0.6 · −0.7 · 2.8 · **5.3** · 3.0 · 3.2 · 2.6 (%, Dec/Dec) and **+1.54%** in 2026 through October; 3 of 9 years inside the 1–3% target (2 above, 4 below), **+19.36%** cumulative |
 | `get_annual_changes { 120010, 1983 → 1987 }` | 190.7% · **444.9%** · 185.2% · 19.7% · 16.1% — hyperinflation and the 1985 stabilization plan, across the 1985 rescale |
 | `get_annual_changes { 40010, 2020 → 2025 }` | Home prices +4.0% · +13.1% · **+14.7%** · −1.0% · +7.7% · −1.0% |
+| `get_dwelling_prices {}` | August–September 2026 (published 2026-11-15, provisional): national **588.2**, −0.2% on the period, **−1.5%** in 12 months; new dwellings −0.7% / −0.2%; districts over 12 months Haifa **+0.3%** · Jerusalem −0.1% · North −0.3% · South −1.6% · Center −2.0% · Tel Aviv **−2.1%** — the same figures as the CBS press release; next index (September–October) due 2026-12-15 *(run 2026-12-15)* |
+| `get_dwelling_prices { since 2018-01 }` | Since January–February 2018: national **+44.77%** (4.40%/yr), North +62.4% · Haifa +55.51% · Jerusalem +49.27% · Center +40.86% · South +39.6% · Tel Aviv **+34.38%** *(run 2026-12-15)* |
 | `search_indices { "שכר דירה" }` | `120460` Rent (שכר דירה פרטי, ציבורי ושכירות ארוכת טווח בפיקוח ממשלתי) |
 
 The first call loads the bilingual catalog (~1.4 s); later searches are served from memory in ~20 ms.
@@ -189,7 +193,7 @@ The first call loads the bilingual catalog (~1.4 s); later searches are served f
 flowchart LR
   C["MCP client<br/>(Claude Desktop, Cursor, agents)"] -- stdio --> CLI[cli.ts]
   R["Remote agents"] -- "POST /mcp" --> H["http.ts<br/>stateless Streamable HTTP<br/>origin check · /healthz"]
-  CLI --> S["server.ts<br/>10 tools · 5 resources<br/>zod schemas · isError results"]
+  CLI --> S["server.ts<br/>11 tools · 6 resources<br/>zod schemas · isError results"]
   CLI -- "--http" --> H
   H -- "new server per request<br/>shared CbsClient" --> S
   S --> CBS
@@ -217,6 +221,7 @@ flowchart LR
 | History / comparison | `data/price?id=120010,120450,…&startPeriod=01-2023&endPeriod=10-2026&coef=true&PageSize=1000` (paging followed) |
 | CPI summary | `data/price?id=<15 codes>&last=1` — one request |
 | Known-index linkage | `data/calculator/120010?value=100&date=01-01-2020&toDate=01-01-2026` (dates are `MM-DD-YYYY`) |
+| Dwelling prices | `data/price?id=40010,70000,60000,…,60500&startPeriod=07-2025&coef=true` — one request for the country, new dwellings and the six districts (new dwellings is requested apart before 2018-11, where the API fails for it) |
 | Payment schedule | `data/price?id=120010&startPeriod=04-2025&coef=true&PageSize=1000` — one request from the base month to the latest index; every payment is linked locally |
 
 ### Layout
@@ -228,6 +233,7 @@ src/
   lib/annual.ts    year-by-year tables: Dec/Dec, annual average, year-to-date, inflation-target check
   lib/schedule.ts  linked payment schedules: payment dates (month-end safe), known index per payment, floor, totals
   lib/real.ts      real vs nominal change: amounts deflated to a reference month, consecutive/cumulative/annual real rates
+  lib/dwellings.ts dwelling price index: district codes, bi-monthly periods and publication dates, 12-month and since-period changes
   lib/catalog.ts   merges the English and Hebrew catalog trees; bilingual search with aliases and niqqud-insensitive matching
   lib/months.ts    YYYY-MM / MM-YYYY / MM-DD-YYYY formats, known-index rule, publication dates, Israeli "today"
   lib/featured.ts  hand-picked index codes and the CPI summary basket
@@ -237,11 +243,11 @@ src/
   cli.ts           entry: stdio by default, --http for hosted mode
   version.ts       single source of the version
 scripts/
-  record-fixtures.mjs  re-records every fixture from the live API and prints a live check of each tool
+  record-fixtures.mjs  re-records every fixture from the live API and prints a live check of each tool (`-- --only <name>` records matching scenarios only)
 test/
   scenarios.mjs    the live calls whose responses are recorded (shared by the recorder and the tests)
-  fixtures/        real CBS API responses recorded on 2026-11-22, 2026-11-23, 2026-11-28 and 2026-12-04
-  *.test.ts        117 vitest tests; fetch replays the fixtures, so CI never hits the network
+  fixtures/        real CBS API responses recorded on 2026-11-22, 2026-11-23, 2026-11-28, 2026-12-04 and 2026-12-15
+  *.test.ts        131 vitest tests; fetch replays the fixtures, so CI never hits the network
 ```
 
 ## Development
@@ -260,9 +266,10 @@ This is an unofficial client. All index data comes from the [Israel Central Bure
 ## Roadmap
 
 - [ ] Publish to npm so `npx cbs-mcp` works without the GitHub shorthand
-- [ ] Average dwelling prices by district and number of rooms
+- [ ] Average dwelling prices (₪) by district and number of rooms (not in the price-index API)
 - [ ] Quarterly producer-price and services indices in `compare_indices`
 - [ ] Exact publication calendar for the known-index rule when the 15th falls on a weekend or holiday
+- [x] Dwelling price index by district with 12-month and since-period changes (v0.5.0)
 - [x] Real vs nominal change: did a salary, rent or price keep up with inflation (v0.4.0)
 - [x] Linked payment schedules with known-index linkage, totals and estimates for future payments (v0.3.0)
 - [x] Year-by-year inflation tables with the BOI target check; 1985 rescale repaired (v0.2.0)

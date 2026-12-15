@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-15
+
+### Added
+
+- `get_dwelling_prices` tool (מדד מחירי דירות): one period of the dwelling price index for the country (`40010`), new dwellings (`70000`) and the six districts (Jerusalem, North, Haifa, Center, Tel Aviv, South) — value, change vs the previous period as published and the 12-month change (CBS publishes none for the districts, so theirs is computed from the index values; it matches the press release) — with districts ranked by 12-month change and the `highest_12m` / `lowest_12m`. Optional `period` (default: the latest) and `since` (chain-linked change and annualized rate since an earlier period, with a `missing` list for series that did not exist yet). Handles the bi-monthly calendar: the value labelled M covers transactions in M and M+1 and is published on the 15th of M+3; the three most recent values are flagged `provisional`; `next_publication` gives the next due date. One API request.
+- `cbs://dwellings/latest` resource: the latest dwelling price index by district.
+- `npm run record-fixtures -- --only <name>` records only the matching scenarios and merges them into the manifest, so adding a tool no longer refreshes every other fixture.
+- `DWELLING_DISTRICTS`, `dwellingPeriod`, `dwellingRow`, `latestDwellingPeriod` and the `DwellingPricesResult` type exported for library use.
+- 14 new tests (131 total) with responses recorded from the live API on 2026-12-15, including the district figures of the CBS release of 2026-11-15 (12-month change Haifa +0.3%, Tel Aviv −2.1%).
+
+### Fixed
+
+- `published_on` for the dwelling indices (`40010`, `70000`, `60000`–`60500`) said the 15th of the next month, like the CPI; they are published two months later (August 2026 → 2026-11-15). Affects `get_latest_index`, `calculate_linked_schedule` and `calculate_real_change`.
+- The new-dwellings series (`70000`) is never requested before November 2018: the API answers HTTP 500 "Price Data" for any request that includes it earlier, which would fail the whole request.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added
@@ -44,6 +59,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Retries with backoff for the API's intermittent dropped connections; calculator validation errors are not retried.
 - 75 vitest tests replaying responses recorded from the live API (`npm run record-fixtures`), CI on Node 20/22/24 and a Docker smoke test.
 
+[0.5.0]: https://github.com/Shtibel1/cbs-mcp/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Shtibel1/cbs-mcp/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Shtibel1/cbs-mcp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Shtibel1/cbs-mcp/compare/v0.1.0...v0.2.0

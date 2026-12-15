@@ -20,6 +20,7 @@ export type {
   CompareRow,
   CpiSummaryResult,
   CpiSummaryRow,
+  DwellingPricesResult,
   HistoryResult,
   IndexSeries,
   LatestIndexResult,
@@ -40,6 +41,18 @@ export { addMonthsToDate, buildSchedule, MAX_SCHEDULE_PAYMENTS, paymentDates } f
 export type { SchedulePayment, ScheduleTable, ScheduleTotals } from "./lib/schedule.js";
 export { MAX_REAL_VALUES, realValues } from "./lib/real.js";
 export type { RealValueInput, RealValueRow, RealValuesSummary, RealValuesTable } from "./lib/real.js";
+export {
+  DISTRICTS_FROM,
+  DWELLING_CODES,
+  DWELLING_DISTRICTS,
+  DWELLINGS_CODE,
+  NEW_DWELLINGS_CODE,
+  dwellingPeriod,
+  dwellingPublicationDate,
+  dwellingRow,
+  latestDwellingPeriod,
+} from "./lib/dwellings.js";
+export type { District, DwellingPeriod, DwellingRow } from "./lib/dwellings.js";
 export { TtlCache } from "./lib/cache.js";
 export { createServer } from "./server.js";
 export { startHttpServer, parseAllowedOrigins } from "./http.js";

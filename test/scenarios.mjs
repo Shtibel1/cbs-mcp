@@ -47,5 +47,10 @@ export const SCENARIOS = {
     { name: "real change across the 1985 rescale", run: (c) => c.calculateRealChange({ values: [{ month: "1984-06", amount: 100 }, { month: "1986-06", amount: 1500 }] }), summarize: (o) => ({ rows: o.rows, summary: o.summary, scale_breaks: o.scale_breaks }) },
     { name: "real change: flat price vs building inputs", run: (c) => c.calculateRealChange({ code: 200010, values: [{ month: "2018-03", amount: 1450000 }, { month: "2026-09", amount: 2300000 }] }) },
     { name: "real change unknown code", expectError: true, run: (c) => c.calculateRealChange({ code: 999999, values: [{ month: "2024-01", amount: 1 }, { month: "2025-01", amount: 2 }] }) },
+    { name: "dwelling prices: latest by district", run: (c) => c.getDwellingPrices(), summarize: (o) => ({ ...o, notes: undefined }) },
+    { name: "dwelling prices: since 2018-01", run: (c) => c.getDwellingPrices({ since: "2018-01" }), summarize: (o) => ({ national: o.national, districts: o.districts.map((d) => `${d.name} ${d.change_12m_pct} since=${d.change_since_pct} ann=${d.annualized_since_pct}`), missing: o.missing }) },
+    { name: "dwelling prices: 2024-02", run: (c) => c.getDwellingPrices({ period: "2024-02" }), summarize: (o) => ({ ...o, notes: undefined }) },
+    { name: "dwelling prices: 2015-06 (before the district series)", run: (c) => c.getDwellingPrices({ period: "2015-06", since: "2010-06" }), summarize: (o) => ({ national: o.national, districts: o.districts.length, missing: o.missing }) },
+    { name: "dwelling prices: not published yet", expectError: true, run: (c) => c.getDwellingPrices({ period: "2026-09" }) },
   ],
 };

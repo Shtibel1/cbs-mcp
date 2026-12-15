@@ -1,7 +1,7 @@
 {
   "name": "cbs-mcp",
-  "version": "0.4.0",
-  "description": "MCP server for the Israel Central Bureau of Statistics price indices: CPI (מדד המחירים לצרכן), housing, construction inputs, chain-linked history, an index-linkage (הצמדה למדד) calculator, linked payment schedules and real-vs-nominal change",
+  "version": "0.5.0",
+  "description": "MCP server for the Israel Central Bureau of Statistics price indices: CPI (מדד המחירים לצרכן), housing, construction inputs, chain-linked history, an index-linkage (הצמדה למדד) calculator, linked payment schedules and real-vs-nominal change and dwelling prices by district",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "type": "module",
@@ -30,6 +30,8 @@
     "madad",
     "index-linkage",
     "real-change",
+    "housing",
+    "dwelling-prices",
     "hebrew",
     "ai-agents",
     "llm-tools"

@@ -1,11 +1,29 @@
 import { annualChanges, BOI_TARGET_BAND, type AnnualChangeRow, type AnnualChangesSummary } from "./annual.js";
 import { TtlCache } from "./cache.js";
 import { buildCatalog, searchCatalog, type Catalog, type CatalogChapter, type RawTree, type SearchHit } from "./catalog.js";
+import {
+  DISTRICTS_FROM,
+  DWELLING_CODES,
+  DWELLING_DISTRICTS,
+  DWELLINGS_CODE,
+  DWELLINGS_FROM,
+  dwellingPeriod,
+  dwellingPublicationDate,
+  dwellingRow,
+  isDwellingCode,
+  latestDwellingPeriod,
+  NEW_DWELLINGS_API_FROM,
+  NEW_DWELLINGS_CODE,
+  PROVISIONAL_PERIODS,
+  type DwellingPeriod,
+  type DwellingRow,
+} from "./dwellings.js";
 import { CPI_CODE, CPI_CORE_CODES, CPI_GROUP_CODES, CPI_SUMMARY_CODES } from "./featured.js";
 import { MAX_REAL_VALUES, realValues, type RealValueRow, type RealValuesSummary } from "./real.js";
 import { buildSchedule, MAX_SCHEDULE_PAYMENTS, paymentDates, type SchedulePayment, type ScheduleTotals } from "./schedule.js";
 import { baseChanges, continuousSeries, link, linkAmount, linkInSeries, round, type BaseChange, type IndexPoint } from "./linkage.js";
 import {
+  addMonths,
   apiPeriod,
   calculatorDate,
   formatDate,
@@ -270,9 +288,32 @@ export interface RealChangeResult {
   source: string;
 }
 
+export interface DwellingPricesResult {
+  period: DwellingPeriod;
+  /** True when `period` is one of the three most recent values, which CBS revises. */
+  provisional: boolean;
+  latest_published: DwellingPeriod;
+  next_publication: DwellingPeriod;
+  since?: DwellingPeriod;
+  national: DwellingRow | null;
+  new_dwellings: DwellingRow | null;
+  /** Districts ranked by change_12m_pct, highest first (districts without one last). */
+  districts: DwellingRow[];
+  highest_12m: { name: string; change_12m_pct: number } | null;
+  lowest_12m: { name: string; change_12m_pct: number } | null;
+  missing: { code: number; name: string; reason: string }[];
+  notes: string[];
+  source: string;
+}
+
 /* --------------------------------- client --------------------------------- */
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Publication date of a monthly index value (the dwelling indices lag two months more than the CPI). */
+function publishedOn(code: number, ym: YearMonth): string {
+  return isDwellingCode(code) ? dwellingPublicationDate(ym) : publicationDate(ym);
+}
 
 function toPoint(d: RawDatum, withPrev: boolean): IndexPoint {
   const quarterly = d.month === undefined && d.quarter !== undefined;
@@ -493,7 +534,7 @@ export class CbsClient {
     const latest = pts[pts.length - 1];
     const change = pts.length > 1 ? round((link(pts[0], latest).ratio - 1) * 100, 2) : null;
     const latestOut: IndexPoint & { published_on?: string } = stripPrev(latest);
-    if (latest.month) latestOut.published_on = publicationDate({ year: latest.year, month: latest.month });
+    if (latest.month) latestOut.published_on = publishedOn(code, { year: latest.year, month: latest.month });
     return {
       code,
       name: await this.displayName(series),
@@ -867,7 +908,7 @@ export class CbsClient {
       latest_published: {
         period: latest.period,
         value: latest.value,
-        published_on: publicationDate({ year: latest.year, month: latest.month ?? 1 }),
+        published_on: publishedOn(code, { year: latest.year, month: latest.month ?? 1 }),
       },
       ...table,
       index_rule:
@@ -918,12 +959,105 @@ export class CbsClient {
       name: await this.displayName(series),
       name_he: await this.nameHe(code),
       reference: table.reference,
-      latest_published: { period: latest.period, value: latest.value, published_on: publicationDate(latestMonth) },
+      latest_published: { period: latest.period, value: latest.value, published_on: publishedOn(code, latestMonth) },
       rows: table.rows,
       summary: table.summary,
       scale_breaks: table.scale_breaks,
       method:
         "real_amount = amount × index(reference month) / index(month), with the actual index of each month (מדד בגין), chain-linked across base changes. real_change_pct = (1 + nominal change) / (1 + inflation) − 1.",
+      source: SOURCE,
+    };
+  }
+
+  /* ---------------------------- dwelling prices --------------------------- */
+
+  /**
+   * The dwelling price index (מדד מחירי דירות) for one two-month period: the
+   * national index, new dwellings and the six districts with the change vs the
+   * previous period, the 12-month change (computed for districts, which CBS
+   * publishes without it) and optionally the chain-linked change since an
+   * earlier period. One API request.
+   */
+  async getDwellingPrices(input: { period?: string; since?: string } = {}): Promise<DwellingPricesResult> {
+    const today = this.today();
+    const expectedLatest = latestDwellingPeriod(today);
+    const requested = input.period ? parseMonth(input.period, "period") : undefined;
+    const since = input.since ? parseMonth(input.since, "since") : undefined;
+    for (const [what, ym] of [["period", requested], ["since", since]] as const) {
+      if (!ym) continue;
+      if (monthIndex(ym) < monthIndex(DWELLINGS_FROM)) throw new Error(`${what} must be ${formatMonth(DWELLINGS_FROM)} or later (the dwelling index starts in 1994)`);
+      if (monthIndex(ym) > monthIndex(expectedLatest)) {
+        const p = dwellingPeriod(ym);
+        throw new Error(
+          `The dwelling index for ${p.label} (${p.period}) is not published yet: it is due on ${p.published_on}. The latest is ${formatMonth(expectedLatest)} (${dwellingPeriod(expectedLatest).label}).`,
+        );
+      }
+    }
+    if (requested && since && monthIndex(since) >= monthIndex(requested)) throw new Error("since must be before period");
+    const anchor = requested ?? expectedLatest;
+    // Fetch to the latest value (no end) so the provisional flag uses the real latest period.
+    const starts = [addMonths(anchor, -13), ...(since ? [since] : [])];
+    const start = starts.reduce((a, b) => (monthIndex(b) < monthIndex(a) ? b : a));
+    // The new-dwellings series breaks the whole request before NEW_DWELLINGS_API_FROM; fetch it apart then.
+    const splitNew = monthIndex(start) < monthIndex(NEW_DWELLINGS_API_FROM);
+    const [series, newSeries] = await Promise.all([
+      this.getSeries(splitNew ? DWELLING_CODES.filter((c) => c !== NEW_DWELLINGS_CODE) : DWELLING_CODES, { start, coefficients: true }),
+      splitNew && monthIndex(anchor) >= monthIndex(NEW_DWELLINGS_API_FROM)
+        ? this.getSeries([NEW_DWELLINGS_CODE], { start: NEW_DWELLINGS_API_FROM, coefficients: true })
+        : Promise.resolve([] as IndexSeries[]),
+    ]);
+    series.push(...newSeries);
+    const byCode = new Map(series.map((s) => [s.code, s]));
+    const national = byCode.get(DWELLINGS_CODE);
+    if (!national) throw new Error(`No dwelling-index data since ${formatMonth(start)}`);
+    const lastPoint = national.points[national.points.length - 1];
+    const latest: YearMonth = { year: lastPoint.year, month: lastPoint.month ?? 1 };
+    const period = requested ?? latest;
+    if (monthIndex(period) > monthIndex(latest)) {
+      throw new Error(`The latest published dwelling index is ${formatMonth(latest)} (${dwellingPeriod(latest).label}); ${formatMonth(period)} is not available yet`);
+    }
+    const catalog = await this.getCatalog().catch(() => undefined);
+    const availableFrom = (code: number) =>
+      code === DWELLINGS_CODE ? DWELLINGS_FROM : code === NEW_DWELLINGS_CODE ? NEW_DWELLINGS_API_FROM : DISTRICTS_FROM;
+    const missing: DwellingPricesResult["missing"] = [];
+    const row = (code: number, name: string, name_he: string) => {
+      const s = byCode.get(code);
+      const r = s ? dwellingRow(s.points, { code, name, name_he, period, since }) : null;
+      if (!r) {
+        const from = availableFrom(code);
+        const early = monthIndex(period) < monthIndex(from);
+        missing.push({ code, name, reason: early ? `available from ${formatMonth(from)}` : `no value for ${formatMonth(period)}` });
+      } else if (since && r.change_since_pct === null) {
+        const from = availableFrom(code);
+        const early = monthIndex(since) < monthIndex(from);
+        missing.push({ code, name, reason: `no value for since=${formatMonth(since)}${early ? ` (available from ${formatMonth(from)})` : ""}` });
+      }
+      return r;
+    };
+    const nationalRow = row(DWELLINGS_CODE, "Prices of dwellings", catalog?.byCode.get(DWELLINGS_CODE)?.name_he || "מחירי דירות");
+    const newRow = row(NEW_DWELLINGS_CODE, "New dwellings", catalog?.byCode.get(NEW_DWELLINGS_CODE)?.name_he || "מדד מחירי דירות חדשות");
+    const districts = DWELLING_DISTRICTS.map((d) => row(d.code, d.name, d.name_he)).filter((r): r is DwellingRow => r !== null);
+    districts.sort((a, b) => (b.change_12m_pct ?? -Infinity) - (a.change_12m_pct ?? -Infinity));
+    const ranked = districts.filter((d) => d.change_12m_pct !== null);
+    const pick = (d: DwellingRow | undefined) => (d ? { name: d.name, change_12m_pct: d.change_12m_pct as number } : null);
+    return {
+      period: dwellingPeriod(period),
+      provisional: monthIndex(latest) - monthIndex(period) < PROVISIONAL_PERIODS,
+      latest_published: dwellingPeriod(latest),
+      next_publication: dwellingPeriod(addMonths(latest, 1)),
+      ...(since ? { since: dwellingPeriod(since) } : {}),
+      national: nationalRow,
+      new_dwellings: newRow,
+      districts,
+      highest_12m: pick(ranked[0]),
+      lowest_12m: pick(ranked[ranked.length - 1]),
+      missing,
+      notes: [
+        "Two-month moving index: the value labelled month M covers transactions in M and M+1 and is published on the 15th of M+3.",
+        `The ${PROVISIONAL_PERIODS} most recent values are provisional and are revised as late transactions are reported; CBS advises against linking contracts to a provisional value.`,
+        "change_pct compares with the previous label (an overlapping two-month window), as published. District 12-month changes are computed from the index values, since CBS publishes none for districts, and may differ by 0.1 point from the press release.",
+        "The index measures owner-occupied dwelling transactions (new and second-hand) at constant quality; it is not an average price.",
+      ],
       source: SOURCE,
     };
   }

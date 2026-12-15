@@ -73,7 +73,7 @@ export function createServer(options: CbsClientOptions | CbsClient = {}): McpSer
     {
       title: "Latest value of a CBS index",
       description:
-        "Get the latest published value of a CBS price index with its base (e.g. 'Average 2024'), the monthly and 12-month percent change as published, the approximate publication date (CBS publishes month M on the 15th of M+1 at 18:30) and the most recent observations. change_over_window_pct is chain-linked, so it stays correct across base changes.",
+        "Get the latest published value of a CBS price index with its base (e.g. 'Average 2024'), the monthly and 12-month percent change as published, the approximate publication date (CBS publishes month M on the 15th of M+1 at 18:30; the two-month dwelling price indices on the 15th of M+3) and the most recent observations. change_over_window_pct is chain-linked, so it stays correct across base changes.",
       inputSchema: {
         code: code.default(CPI_CODE),
         periods: z.number().int().min(1).max(120).optional().describe("How many recent observations to return (default 13)"),
@@ -220,6 +220,20 @@ export function createServer(options: CbsClientOptions | CbsClient = {}): McpSer
     safe((args: { values: { month: string; amount: number; label?: string }[]; code?: number; in_prices_of?: string }) => cbs.calculateRealChange(args)),
   );
 
+  server.registerTool(
+    "get_dwelling_prices",
+    {
+      title: "Dwelling prices by district (מדד מחירי דירות)",
+      description:
+        "The CBS dwelling price index (מדד מחירי דירות) for one period in one call: the national index (40010), new dwellings (70000) and the six districts (Jerusalem, North, Haifa, Center, Tel Aviv, South), each with its value, the change vs the previous period as published and the 12-month change (CBS publishes none for districts, so theirs is computed from the index values), districts ranked by 12-month change with the highest and lowest. Optional `since` adds the chain-linked change and annualized rate since an earlier period, e.g. how much Tel Aviv prices rose since 2018. The index is bi-monthly: the value labelled month M covers transactions in M and M+1 and is published on the 15th of M+3; the 3 most recent values are provisional (flagged). Districts start in 2017-10, new dwellings in 2018-11 (as served by the API), the national index in 1994. One API request (two for periods before 2018-11).",
+      inputSchema: {
+        period: month("Period label YYYY-MM as used by CBS (the first month of the two-month window, e.g. 2026-08 = August–September 2026). Defaults to the latest published").optional(),
+        since: month("Also compute the change since this period label, YYYY-MM (e.g. 2018-01)").optional(),
+      },
+    },
+    safe((args: { period?: string; since?: string }) => cbs.getDwellingPrices(args)),
+  );
+
   server.registerResource(
     "chapters",
     "cbs://chapters",
@@ -262,6 +276,17 @@ export function createServer(options: CbsClientOptions | CbsClient = {}): McpSer
       mimeType: "application/json",
     },
     async (uri) => resource(uri, await cbs.getAnnualChanges(CPI_CODE)),
+  );
+
+  server.registerResource(
+    "dwellings-latest",
+    "cbs://dwellings/latest",
+    {
+      title: "Latest dwelling prices by district",
+      description: "The latest dwelling price index (מדד מחירי דירות): national, new dwellings and the six districts with their period and 12-month changes.",
+      mimeType: "application/json",
+    },
+    async (uri) => resource(uri, await cbs.getDwellingPrices()),
   );
 
   server.registerResource(
