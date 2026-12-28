@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-28
+
+### Added
+
+- `get_housing_services` tool (דיור ושכר דירה): rent and housing services inside the CPI for one month — the CPI housing group (`120450`), its components rent (`120460`), owned dwellings' services (`120490`, the imputed rent of owner-occupied homes) and other housing expenses (`120510`), plus dwellings maintenance (`120520`), next to the headline CPI. Each series has its value, monthly change, 12-month change and `vs_cpi_12m_pp` (its 12-month change minus the CPI's, in percentage points); `rent_minus_owned_12m_pp` compares rent with owner-occupied housing. Optional `month` (default: the latest published CPI month) and `since` (chain-linked change since an earlier month, with `vs_cpi_since_pp`). Series from January 1983, chain-linked across base changes and the January 1985 division by 100. One API request.
+- `cbs://housing/latest` resource: the latest rent and housing services in the CPI.
+- `HOUSING_CODE`, `RENT_CODE`, `OWNED_DWELLINGS_SERVICES_CODE`, `OTHER_HOUSING_EXPENSES_CODE`, `DWELLINGS_MAINTENANCE_CODE`, `HOUSING_COMPONENTS`, `HOUSING_RELATED`, `HOUSING_SERVICES_CODES`, `housingRow` and the `HousingServicesResult` / `HousingRow` types exported for library use.
+- 11 new tests (142 total) with responses recorded from the live API on 2026-12-28, when the latest CPI was November 2026 (housing +4.1% in 12 months vs CPI +1.4%; since January 2020 housing +27.24% vs CPI +19.3%).
+
 ## [0.5.0] - 2026-12-15
 
 ### Added
@@ -59,6 +68,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Retries with backoff for the API's intermittent dropped connections; calculator validation errors are not retried.
 - 75 vitest tests replaying responses recorded from the live API (`npm run record-fixtures`), CI on Node 20/22/24 and a Docker smoke test.
 
+[0.6.0]: https://github.com/Shtibel1/cbs-mcp/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Shtibel1/cbs-mcp/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Shtibel1/cbs-mcp/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Shtibel1/cbs-mcp/compare/v0.2.0...v0.3.0

@@ -21,6 +21,7 @@ export type {
   CpiSummaryResult,
   CpiSummaryRow,
   DwellingPricesResult,
+  HousingServicesResult,
   HistoryResult,
   IndexSeries,
   LatestIndexResult,
@@ -53,6 +54,18 @@ export {
   latestDwellingPeriod,
 } from "./lib/dwellings.js";
 export type { District, DwellingPeriod, DwellingRow } from "./lib/dwellings.js";
+export {
+  DWELLINGS_MAINTENANCE_CODE,
+  HOUSING_CODE,
+  HOUSING_COMPONENTS,
+  HOUSING_RELATED,
+  HOUSING_SERVICES_CODES,
+  OTHER_HOUSING_EXPENSES_CODE,
+  OWNED_DWELLINGS_SERVICES_CODE,
+  RENT_CODE,
+  housingRow,
+} from "./lib/housing.js";
+export type { HousingRow, HousingSeriesDef } from "./lib/housing.js";
 export { TtlCache } from "./lib/cache.js";
 export { createServer } from "./server.js";
 export { startHttpServer, parseAllowedOrigins } from "./http.js";

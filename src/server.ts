@@ -234,6 +234,21 @@ export function createServer(options: CbsClientOptions | CbsClient = {}): McpSer
     safe((args: { period?: string; since?: string }) => cbs.getDwellingPrices(args)),
   );
 
+
+  server.registerTool(
+    "get_housing_services",
+    {
+      title: "Rent and housing services in the CPI (דיור ושכר דירה)",
+      description:
+        "Rent and housing services inside the Israeli CPI for one month, in one call: the CPI housing group (120450, דיור), its components — rent (120460, שכר דירה), owned dwellings' services (120490, the imputed rent of owner-occupied homes) and other housing expenses (120510) — and dwellings maintenance (120520: electricity, gas, water, repairs), next to the headline CPI. Each series has its value, monthly change, 12-month change and vs_cpi_12m_pp (its 12-month change minus the CPI's, in percentage points); rent_minus_owned_12m_pp compares rent with owner-occupied housing. Optional `since` adds the chain-linked change since an earlier month and its gap to the CPI. CPI housing is the cost of housing services, not the price of buying a flat (that is get_dwelling_prices). Series start in 1983-01; changes are chain-linked across base changes and the January 1985 division by 100. One API request.",
+      inputSchema: {
+        month: month("Month YYYY-MM to report. Defaults to the latest published CPI month").optional(),
+        since: month("Also compute the chain-linked change since this month, YYYY-MM (e.g. 2020-01)").optional(),
+      },
+    },
+    safe((args: { month?: string; since?: string }) => cbs.getHousingServices(args)),
+  );
+
   server.registerResource(
     "chapters",
     "cbs://chapters",
@@ -287,6 +302,18 @@ export function createServer(options: CbsClientOptions | CbsClient = {}): McpSer
       mimeType: "application/json",
     },
     async (uri) => resource(uri, await cbs.getDwellingPrices()),
+  );
+
+
+  server.registerResource(
+    "housing-latest",
+    "cbs://housing/latest",
+    {
+      title: "Latest rent and housing services in the CPI",
+      description: "The latest CPI housing group (דיור) with rent, owned dwellings' services, other housing expenses and dwellings maintenance, compared with the headline CPI.",
+      mimeType: "application/json",
+    },
+    async (uri) => resource(uri, await cbs.getHousingServices()),
   );
 
   server.registerResource(

@@ -19,6 +19,22 @@ import {
   type DwellingRow,
 } from "./dwellings.js";
 import { CPI_CODE, CPI_CORE_CODES, CPI_GROUP_CODES, CPI_SUMMARY_CODES } from "./featured.js";
+import {
+  change12m,
+  changeSince,
+  HOUSING_COMPONENTS,
+  HOUSING_GROUP,
+  HOUSING_LAST,
+  HOUSING_RELATED,
+  HOUSING_SERVICES_CODES,
+  HOUSING_SERVICES_FROM,
+  housingRow,
+  OWNED_DWELLINGS_SERVICES_CODE,
+  RENT_CODE,
+  rentVsOwned,
+  scaleBreaks,
+  type HousingRow,
+} from "./housing.js";
 import { MAX_REAL_VALUES, realValues, type RealValueRow, type RealValuesSummary } from "./real.js";
 import { buildSchedule, MAX_SCHEDULE_PAYMENTS, paymentDates, type SchedulePayment, type ScheduleTotals } from "./schedule.js";
 import { baseChanges, continuousSeries, link, linkAmount, linkInSeries, round, type BaseChange, type IndexPoint } from "./linkage.js";
@@ -301,6 +317,29 @@ export interface DwellingPricesResult {
   districts: DwellingRow[];
   highest_12m: { name: string; change_12m_pct: number } | null;
   lowest_12m: { name: string; change_12m_pct: number } | null;
+  missing: { code: number; name: string; reason: string }[];
+  notes: string[];
+  source: string;
+}
+
+
+export interface HousingServicesResult {
+  period: string;
+  published_on: string;
+  latest_published: string;
+  since?: string;
+  /** Headline CPI, for comparison. */
+  cpi: HousingRow | null;
+  /** The CPI housing group (120450). */
+  housing: HousingRow | null;
+  /** Rent, owned dwellings' services and other housing expenses. */
+  components: HousingRow[];
+  /** Dwellings maintenance (electricity, gas, water, repairs), a neighbouring group. */
+  related: HousingRow[];
+  /** Rent 12-month change minus owned dwellings' services 12-month change, percentage points. */
+  rent_minus_owned_12m_pp: number | null;
+  /** Months in the fetched range where a series was rescaled without a base change (January 1985: /100). */
+  scale_breaks: { period: string; factor: number }[];
   missing: { code: number; name: string; reason: string }[];
   notes: string[];
   source: string;
@@ -1057,6 +1096,90 @@ export class CbsClient {
         `The ${PROVISIONAL_PERIODS} most recent values are provisional and are revised as late transactions are reported; CBS advises against linking contracts to a provisional value.`,
         "change_pct compares with the previous label (an overlapping two-month window), as published. District 12-month changes are computed from the index values, since CBS publishes none for districts, and may differ by 0.1 point from the press release.",
         "The index measures owner-occupied dwelling transactions (new and second-hand) at constant quality; it is not an average price.",
+      ],
+      source: SOURCE,
+    };
+  }
+
+  /* --------------------------- housing services --------------------------- */
+
+  /**
+   * Rent and housing services inside the CPI for one month: the housing group
+   * (120450), rent (120460), owned dwellings' services (120490) and other
+   * housing expenses (120510), plus dwellings maintenance (120520), each with
+   * its monthly and 12-month change and the gap to the headline CPI, and
+   * optionally the chain-linked change since an earlier month. One API request.
+   */
+  async getHousingServices(input: { month?: string; since?: string } = {}): Promise<HousingServicesResult> {
+    const requested = input.month ? parseMonth(input.month, "month") : undefined;
+    const since = input.since ? parseMonth(input.since, "since") : undefined;
+    for (const [what, ym] of [["month", requested], ["since", since]] as const) {
+      if (ym && monthIndex(ym) < monthIndex(HOUSING_SERVICES_FROM)) {
+        throw new Error(`${what} must be ${formatMonth(HOUSING_SERVICES_FROM)} or later (the CPI housing series start in January 1983)`);
+      }
+    }
+    if (requested && since && monthIndex(since) >= monthIndex(requested)) throw new Error("since must be before month");
+    let series: IndexSeries[];
+    if (!requested && !since) {
+      series = await this.getSeries(HOUSING_SERVICES_CODES, { last: HOUSING_LAST, coefficients: true });
+    } else {
+      // Twelve months before the requested month covers a computed 12-month change; without a
+      // requested month the latest value is fetched anyway, and its published 12-month change is used.
+      const starts = [...(requested ? [addMonths(requested, -12)] : []), ...(since ? [since] : [])];
+      const start = starts.reduce((a, b) => (monthIndex(b) < monthIndex(a) ? b : a));
+      series = await this.getSeries(HOUSING_SERVICES_CODES, {
+        start: monthIndex(start) < monthIndex(HOUSING_SERVICES_FROM) ? HOUSING_SERVICES_FROM : start,
+        coefficients: true,
+      });
+    }
+    const byCode = new Map(series.map((s) => [s.code, s]));
+    const cpiSeries = byCode.get(CPI_CODE);
+    if (!cpiSeries || cpiSeries.points.length === 0) throw new Error("No CPI data returned by the CBS API");
+    const lastPoint = cpiSeries.points[cpiSeries.points.length - 1];
+    const latest: YearMonth = { year: lastPoint.year, month: lastPoint.month ?? 1 };
+    const period = requested ?? latest;
+    if (monthIndex(period) > monthIndex(latest)) {
+      throw new Error(`The latest published CPI is for ${formatMonth(latest)}; ${formatMonth(period)} is not available yet`);
+    }
+    if (since && monthIndex(since) >= monthIndex(period)) throw new Error("since must be before month");
+    const catalog = await this.getCatalog().catch(() => undefined);
+    const cpiPoints = cpiSeries.points;
+    const cpi12 = change12m(cpiPoints, period);
+    const cpiSince = since ? changeSince(cpiPoints, since, period) : null;
+    const sinceOpt = since ? { month: since, cpi_change_pct: cpiSince } : undefined;
+    const missing: HousingServicesResult["missing"] = [];
+    const row = (def: { code: number; name: string; name_he: string }) => {
+      const name_he = catalog?.byCode.get(def.code)?.name_he || def.name_he;
+      const s = byCode.get(def.code);
+      const r = s ? housingRow(s.points, { ...def, name_he }, period, cpi12, sinceOpt) : null;
+      if (!r) missing.push({ code: def.code, name: def.name, reason: `no value for ${formatMonth(period)}` });
+      else if (since && r.change_since_pct === null) missing.push({ code: def.code, name: def.name, reason: `no value for since=${formatMonth(since)}` });
+      return r;
+    };
+    const cpi = row({ code: CPI_CODE, name: "Consumer Price Index - General", name_he: "מדד המחירים לצרכן - כללי" });
+    const housing = row(HOUSING_GROUP);
+    const components = HOUSING_COMPONENTS.map(row).filter((r): r is HousingRow => r !== null);
+    const related = HOUSING_RELATED.map(row).filter((r): r is HousingRow => r !== null);
+    const breaks = scaleBreaks(cpiPoints).filter((b) => !since || b.period > formatMonth(since));
+    return {
+      period: formatMonth(period),
+      published_on: publicationDate(period),
+      latest_published: formatMonth(latest),
+      ...(since ? { since: formatMonth(since) } : {}),
+      cpi,
+      housing,
+      components,
+      related,
+      rent_minus_owned_12m_pp: rentVsOwned(
+        components.find((c) => c.code === RENT_CODE) ?? null,
+        components.find((c) => c.code === OWNED_DWELLINGS_SERVICES_CODE) ?? null,
+      ),
+      scale_breaks: breaks,
+      missing,
+      notes: [
+        "CPI housing measures housing services: rent, the imputed rent of owner-occupied dwellings (owned dwellings' services) and other housing expenses. It is not the price of buying a flat; use get_dwelling_prices for that.",
+        "vs_cpi_12m_pp is the series' 12-month change minus the headline CPI's, in percentage points. Component weights are not published by the API, so contributions to headline inflation are not computed.",
+        "Changes are chain-linked across base changes and the January 1985 division by 100.",
       ],
       source: SOURCE,
     };

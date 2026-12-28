@@ -26,6 +26,7 @@ describe("MCP server", () => {
       "get_annual_changes",
       "get_cpi_summary",
       "get_dwelling_prices",
+      "get_housing_services",
       "get_index_history",
       "get_latest_index",
       "list_chapters",
@@ -72,6 +73,16 @@ describe("MCP server", () => {
     expect(res.isError).toBeFalsy();
     expect(res.structuredContent).toMatchObject({ period: { period: "2026-08" }, national: { change_12m_pct: -1.5 }, lowest_12m: { name: "Tel Aviv" } });
     const bad = await client.callTool({ name: "get_dwelling_prices", arguments: { period: "08/2026" } });
+    expect(bad.isError).toBe(true);
+    expect(text(bad)).toMatch(/YYYY-MM/);
+  });
+
+  it("get_housing_services returns rent and housing services through MCP and validates its schema", async () => {
+    const client = await connect();
+    const res = await client.callTool({ name: "get_housing_services", arguments: {} });
+    expect(res.isError).toBeFalsy();
+    expect(res.structuredContent).toMatchObject({ period: "2026-11", housing: { change_12m_pct: 4.1 }, rent_minus_owned_12m_pp: -0.8 });
+    const bad = await client.callTool({ name: "get_housing_services", arguments: { month: "11/2026" } });
     expect(bad.isError).toBe(true);
     expect(text(bad)).toMatch(/YYYY-MM/);
   });
@@ -137,7 +148,7 @@ describe("MCP server", () => {
     const client = await connect();
     const { resources } = await client.listResources();
     const uris = resources.map((r) => r.uri);
-    expect(uris).toEqual(expect.arrayContaining(["cbs://chapters", "cbs://featured", "cbs://cpi/latest", "cbs://cpi/annual", "cbs://dwellings/latest", "cbs://index/120010"]));
+    expect(uris).toEqual(expect.arrayContaining(["cbs://chapters", "cbs://featured", "cbs://cpi/latest", "cbs://cpi/annual", "cbs://dwellings/latest", "cbs://housing/latest", "cbs://index/120010"]));
     const { resourceTemplates } = await client.listResourceTemplates();
     expect(resourceTemplates.map((t) => t.uriTemplate)).toContain("cbs://index/{code}");
 
@@ -153,6 +164,8 @@ describe("MCP server", () => {
     expect(table.target_band).toMatchObject({ low: 1, high: 3 });
     const dwellings = await client.readResource({ uri: "cbs://dwellings/latest" });
     expect(JSON.parse((dwellings.contents[0] as { text: string }).text).districts).toHaveLength(6);
+    const housing = await client.readResource({ uri: "cbs://housing/latest" });
+    expect(JSON.parse((housing.contents[0] as { text: string }).text).components).toHaveLength(3);
   });
 
   it("featured resource works offline and completes index codes", async () => {

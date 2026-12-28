@@ -52,5 +52,11 @@ export const SCENARIOS = {
     { name: "dwelling prices: 2024-02", run: (c) => c.getDwellingPrices({ period: "2024-02" }), summarize: (o) => ({ ...o, notes: undefined }) },
     { name: "dwelling prices: 2015-06 (before the district series)", run: (c) => c.getDwellingPrices({ period: "2015-06", since: "2010-06" }), summarize: (o) => ({ national: o.national, districts: o.districts.length, missing: o.missing }) },
     { name: "dwelling prices: not published yet", expectError: true, run: (c) => c.getDwellingPrices({ period: "2026-09" }) },
+    { name: "housing services: latest", run: (c) => c.getHousingServices(), summarize: (o) => ({ ...o, notes: undefined }) },
+    { name: "housing services: since 2020-01", run: (c) => c.getHousingServices({ since: "2020-01" }), summarize: (o) => ({ period: o.period, cpi: o.cpi, housing: o.housing, components: o.components, related: o.related }) },
+    { name: "housing services: 1985-06 since 1984-06 (1985 rescale)", run: (c) => c.getHousingServices({ month: "1985-06", since: "1984-06" }), summarize: (o) => ({ period: o.period, latest: o.latest_published, cpi: o.cpi, housing: o.housing, components: o.components, scale_breaks: o.scale_breaks }) },
+    { name: "housing services: 1983-06", run: (c) => c.getHousingServices({ month: "1983-06" }), summarize: (o) => ({ period: o.period, cpi: o.cpi, housing: o.housing, components: o.components }) },
+    { name: "housing services: before 1983", expectError: true, run: (c) => c.getHousingServices({ month: "1982-06" }) },
+    { name: "housing services: not published yet", expectError: true, run: (c) => c.getHousingServices({ month: "2027-03" }) },
   ],
 };

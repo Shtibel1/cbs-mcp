@@ -146,5 +146,49 @@
   "/index/data/price?coef=true&download=false&format=json&id=40010%2C60000%2C60100%2C60200%2C60300%2C60400%2C60500&lang=en&PageSize=1000&startPeriod=06-2010": {
     "file": "data-price-8e4ee11ee0.json",
     "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=120010%2C120450%2C120460%2C120490%2C120510%2C120520&lang=en&last=14&PageSize=1000": {
+    "file": "data-price-7d551504a6.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=120010%2C120450%2C120460%2C120490%2C120510%2C120520&lang=en&PageSize=1000&startPeriod=01-2020": {
+    "file": "data-price-956b00179f.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=120010%2C120450%2C120460%2C120490%2C120510%2C120520&lang=en&PageSize=1000&startPeriod=06-1984": {
+    "file": "data-price-4648488c80.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=120010%2C120450%2C120460%2C120490%2C120510%2C120520&lang=en&Page=2&PageSize=1000&startPeriod=06-1984": {
+    "file": "data-price-2e120e36ba.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=120010%2C120450%2C120460%2C120490%2C120510%2C120520&lang=en&Page=3&PageSize=1000&startPeriod=06-1984": {
+    "file": "data-price-2d4fb9a8d2.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=120010%2C120450%2C120460%2C120490%2C120510%2C120520&lang=en&Page=4&PageSize=1000&startPeriod=06-1984": {
+    "file": "data-price-f1690d626e.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=120010%2C120450%2C120460%2C120490%2C120510%2C120520&lang=en&PageSize=1000&startPeriod=01-1983": {
+    "file": "data-price-f3176b1ebf.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=120010%2C120450%2C120460%2C120490%2C120510%2C120520&lang=en&Page=2&PageSize=1000&startPeriod=01-1983": {
+    "file": "data-price-4c44f2a926.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=120010%2C120450%2C120460%2C120490%2C120510%2C120520&lang=en&Page=3&PageSize=1000&startPeriod=01-1983": {
+    "file": "data-price-7120860f1a.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=120010%2C120450%2C120460%2C120490%2C120510%2C120520&lang=en&Page=4&PageSize=1000&startPeriod=01-1983": {
+    "file": "data-price-afc261dd1b.json",
+    "status": 200
+  },
+  "/index/data/price?coef=true&download=false&format=json&id=120010%2C120450%2C120460%2C120490%2C120510%2C120520&lang=en&PageSize=1000&startPeriod=03-2026": {
+    "file": "data-price-8c8c934e1c.json",
+    "status": 200
   }
 }
